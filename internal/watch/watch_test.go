@@ -1,0 +1,159 @@
+package watch
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Dev-Bilaspure/tmuxresume/internal/capture"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
+)
+
+func snap(name string, windows ...string) snapshot.Snapshot {
+	s := snapshot.Snapshot{Version: snapshot.Version, Session: name}
+	for i, w := range windows {
+		s.Windows = append(s.Windows, snapshot.Window{Index: i, Name: w, Panes: []snapshot.Pane{{Program: snapshot.Program{Kind: snapshot.Shell}}}})
+	}
+	return s
+}
+
+func TestShouldCommit(t *testing.T) {
+	grace := 15 * time.Second
+	base := snap("dev", "a", "b")
+	cases := []struct {
+		name      string
+		committed *snapshot.Snapshot
+		observed  snapshot.Snapshot
+		stable    time.Duration
+		want      bool
+	}{
+		{"first sighting", nil, base, 0, true},
+		{"unchanged", &base, snap("dev", "a", "b"), time.Hour, false},
+		{"window added", &base, snap("dev", "a", "b", "c"), 0, true},
+		{"window renamed", &base, snap("dev", "a", "z"), 0, true},
+		{"window closed, fresh", &base, snap("dev", "a"), 5 * time.Second, false},
+		{"window closed, settled", &base, snap("dev", "a"), grace, true},
+	}
+	for _, tc := range cases {
+		if got := ShouldCommit(tc.committed, tc.observed, tc.stable, grace); got != tc.want {
+			t.Errorf("%s: got %v", tc.name, got)
+		}
+	}
+}
+
+type memStore struct {
+	snaps map[string]snapshot.Snapshot
+	saves int
+}
+
+func (m *memStore) Load(name string) (snapshot.Snapshot, error) {
+	if s, ok := m.snaps[name]; ok {
+		return s, nil
+	}
+	return snapshot.Snapshot{}, store.ErrNotFound
+}
+
+func (m *memStore) Save(s snapshot.Snapshot, _ int) error {
+	m.snaps[s.Session] = s
+	m.saves++
+	return nil
+}
+
+func (m *memStore) Rename(from, to string) error {
+	if s, ok := m.snaps[from]; ok {
+		delete(m.snaps, from)
+		s.Session = to
+		m.snaps[to] = s
+	}
+	return nil
+}
+
+type fakeTmux struct{ sessions []capture.Session }
+
+func (f *fakeTmux) set(id string, s snapshot.Snapshot) {
+	f.sessions = []capture.Session{{ID: id, Snapshot: s}}
+}
+
+func newWatcher(st *memStore, tm *fakeTmux) *Watcher {
+	return &Watcher{
+		Capture: func() ([]capture.Session, error) { return tm.sessions, nil },
+		Store:   st,
+		Tracks:  func(name string) bool { return name != "scratch" },
+		Grace:   15 * time.Second,
+		History: 5,
+		Logf:    func(string, ...any) {},
+	}
+}
+
+func TestShutdownTeardownIsNotSaved(t *testing.T) {
+	st := &memStore{snaps: map[string]snapshot.Snapshot{"dev": snap("dev", "a", "b", "c")}}
+	tm := &fakeTmux{}
+	w := newWatcher(st, tm)
+	start := time.Now()
+
+	for i, windows := range [][]string{{"a", "b", "c"}, {"a", "b"}, {"a"}} {
+		tm.set("$1", snap("dev", windows...))
+		if err := w.Tick(start.Add(time.Duration(i) * 2 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := len(st.snaps["dev"].Windows); got != 3 || st.saves != 0 {
+		t.Fatalf("teardown was saved: %d windows, %d saves", got, st.saves)
+	}
+
+	if err := w.Tick(start.Add(30 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(st.snaps["dev"].Windows); got != 1 {
+		t.Errorf("settled close not saved: %d windows", got)
+	}
+}
+
+func TestGainsSaveImmediately(t *testing.T) {
+	st := &memStore{snaps: map[string]snapshot.Snapshot{}}
+	tm := &fakeTmux{}
+	w := newWatcher(st, tm)
+	now := time.Now()
+
+	tm.set("$1", snap("dev", "a"))
+	_ = w.Tick(now)
+	tm.set("$1", snap("dev", "a", "b"))
+	_ = w.Tick(now.Add(time.Second))
+	if got := len(st.snaps["dev"].Windows); got != 2 || st.saves != 2 {
+		t.Errorf("got %d windows after %d saves", got, st.saves)
+	}
+
+	_ = w.Tick(now.Add(2 * time.Second))
+	if st.saves != 2 {
+		t.Errorf("unchanged state was saved again")
+	}
+}
+
+func TestUntrackedSessionsAreIgnored(t *testing.T) {
+	st := &memStore{snaps: map[string]snapshot.Snapshot{}}
+	tm := &fakeTmux{}
+	tm.set("$9", snap("scratch", "a"))
+	_ = newWatcher(st, tm).Tick(time.Now())
+	if len(st.snaps) != 0 {
+		t.Error("untracked session was saved")
+	}
+}
+
+func TestRenameMovesRecord(t *testing.T) {
+	st := &memStore{snaps: map[string]snapshot.Snapshot{}}
+	tm := &fakeTmux{}
+	w := newWatcher(st, tm)
+	now := time.Now()
+
+	tm.set("$1", snap("dev", "a"))
+	_ = w.Tick(now)
+	tm.set("$1", snap("personal", "a"))
+	_ = w.Tick(now.Add(time.Second))
+
+	if _, ok := st.snaps["dev"]; ok {
+		t.Error("old name still stored")
+	}
+	if s, ok := st.snaps["personal"]; !ok || s.Session != "personal" {
+		t.Errorf("renamed record missing: %+v", st.snaps)
+	}
+}
