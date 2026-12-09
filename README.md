@@ -1,0 +1,157 @@
+# tmuxresume
+
+Restart your machine and get your tmux sessions back: the windows, the splits,
+the directories, and the Claude Code conversations that were running in them.
+
+```
+$ tmuxresume ls
+NAME    WINDOWS  PANES  CLAUDE  SAVED      STATUS
+dev     4        5      2       3h ago     saved
+schema  3        4      2       3h ago     saved
+
+$ tmuxresume resume schema
+```
+
+tmux sessions die when the server stops. tmuxresume keeps a running record of
+each session on disk, and `resume` rebuilds it: every window at its original
+index and name, every pane in its original directory and layout, and each
+Claude Code pane reopened on the same conversation with `claude --resume <id>`.
+
+## Install
+
+```sh
+brew install Dev-Bilaspure/tap/tmuxresume      # macOS and Linux
+go install github.com/Dev-Bilaspure/tmuxresume/cmd/tmuxresume@latest
+```
+
+Or grab a binary, `.deb`, `.rpm` or `.apk` from the
+[releases page](https://github.com/Dev-Bilaspure/tmuxresume/releases).
+
+Then, once:
+
+```sh
+tmuxresume init
+```
+
+`init` adds one line to your tmux config so that every tmux server starts a
+small watcher, and starts that watcher in the server that is already running.
+That is the only setup. There is no config file to write.
+
+## Usage
+
+```
+tmuxresume ls                     list saved sessions
+tmuxresume show schema            what's in a saved session
+tmuxresume resume schema          rebuild it and attach (or just attach if it's running)
+tmuxresume                        pick a session to resume
+tmuxresume resume --all           rebuild every saved session in the background
+tmuxresume history schema         older snapshots, newest first
+tmuxresume resume schema --snapshot 20261209T084758.562Z
+tmuxresume save                   save right now instead of waiting for the watcher
+tmuxresume forget scratch         delete a saved session
+tmuxresume track dev schema       record only these sessions
+tmuxresume untrack scratch        stop recording a session
+tmuxresume doctor                 check that everything is wired up
+```
+
+`resume` takes a few useful flags:
+
+- `--create` starts an empty session if nothing is saved under that name, so
+  `tmuxresume resume dev --create` works as a daily entry point.
+- `--or-run <command>` runs your own setup script instead when nothing is saved,
+  for example `tmuxresume resume schema --or-run ~/bin/schema`.
+- `--as <name>` rebuilds under a different name, `-d` skips attaching and
+  `--dry-run` prints the tmux commands without running them.
+
+## What comes back
+
+| In the pane                | Saved                         | On resume                                      |
+| -------------------------- | ----------------------------- | ---------------------------------------------- |
+| A shell                    | directory                     | a fresh shell in that directory                |
+| Claude Code                | session id, name, key flags   | `claude --resume <id>` in the session's directory |
+| Anything else (`npm run dev`, `ssh`, `htop`) | the command line | typed into the pane, not run; press Enter      |
+
+Commands are typed but not executed by default because re-running an
+arbitrary command after a reboot is rarely what you want. List the ones that
+are safe to start automatically in the config (see below).
+
+Claude Code sessions are resumed by id rather than by name, since names can
+change and two sessions can share one. If the conversation has since been
+deleted, the pane opens the `claude --resume` picker instead. Flags carried
+over to the resumed session: `--model`, `--permission-mode`, `--effort`,
+`--agent`, `--add-dir`, `--settings`, `--mcp-config`,
+`--dangerously-skip-permissions` and `--verbose`.
+
+Scrollback, environment variables and the state of running programs are not
+saved.
+
+## How it works
+
+The watcher runs inside the tmux server (`run-shell -b`) and exits with it.
+Every two seconds it lists the panes, looks at the process tree under each one,
+and writes a snapshot when something changed. Claude Code writes a small file
+per running instance under `~/.claude/sessions/`; that is how tmuxresume knows
+which conversation is open in which pane. If that file is missing, it falls
+back to reading `--resume` or `--session-id` from the command line.
+
+Shutting a machine down closes programs and windows one by one, and a naive
+recorder would faithfully save that teardown. tmuxresume saves anything that
+adds to a session (a new window, a new Claude conversation) straight away, but
+holds back anything that removes from it until the change has been stable for
+15 seconds. A shutdown never gets that far, so the last good snapshot survives.
+The previous 20 snapshots of each session are kept as well, in case you need to
+go back further.
+
+Snapshots are JSON files, readable only by you, in
+`$XDG_STATE_HOME/tmuxresume` (by default `~/.local/state/tmuxresume`), one
+directory per tmux socket.
+
+## Configuration
+
+Optional. `~/.config/tmuxresume/config.toml` (or `$XDG_CONFIG_HOME/...`):
+
+```toml
+# sessions to record; globs work. Default: every session
+track = ["dev", "schema"]
+ignore = []
+
+[watch]
+interval = "2s"   # how often to look
+grace = "15s"     # how long a removal must last before it's saved
+history = 20      # older snapshots kept per session
+
+[restore]
+run = ["htop", "npm run dev", "tail -f *"]   # commands to start instead of just typing
+```
+
+`track` and `untrack` edit this file for you. The watcher picks up changes
+without a restart.
+
+| Variable            | Effect                                    |
+| ------------------- | ----------------------------------------- |
+| `TMUXRESUME_HOME`   | where snapshots are stored                |
+| `TMUXRESUME_CONFIG` | path to the config file                   |
+| `CLAUDE_CONFIG_DIR` | where to find Claude Code's data, as for Claude itself |
+
+## Platforms
+
+macOS, Linux and FreeBSD, with tmux 3.0 or newer. On Windows, use it inside
+WSL; tmux itself doesn't run natively on Windows.
+
+## Compared to tmux-resurrect
+
+[tmux-resurrect](https://github.com/tmux-plugins/tmux-resurrect) and
+[tmux-continuum](https://github.com/tmux-plugins/tmux-continuum) save and
+restore the whole tmux server and restart programs by name. tmuxresume works
+per session, resumes coding agents on the exact conversation they had open,
+protects snapshots from shutdown teardown, and ships as a single binary.
+
+## Uninstall
+
+Remove the `tmuxresume` line from your tmux config, delete
+`~/.local/state/tmuxresume` and `~/.config/tmuxresume`, then uninstall the
+binary.
+
+## License
+
+MIT

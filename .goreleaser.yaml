@@ -1,0 +1,50 @@
+version: 2
+
+project_name: tmuxresume
+
+builds:
+  - main: ./cmd/tmuxresume
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, freebsd]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [README.md, LICENSE]
+
+checksum:
+  name_template: checksums.txt
+
+nfpms:
+  - homepage: https://github.com/Dev-Bilaspure/tmuxresume
+    description: Record tmux sessions and bring them back after a restart
+    maintainer: Dev Bilaspure
+    license: MIT
+    formats: [deb, rpm, apk]
+    dependencies: [tmux]
+
+homebrew_casks:
+  - repository:
+      owner: Dev-Bilaspure
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    homepage: https://github.com/Dev-Bilaspure/tmuxresume
+    description: Record tmux sessions and bring them back after a restart
+    license: MIT
+    dependencies:
+      - formula: tmux
+    hooks:
+      post:
+        install: |
+          if OS.mac?
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/tmuxresume"]
+          end
+
+changelog:
+  sort: asc
+  filters:
+    exclude: ["^Merge "]
