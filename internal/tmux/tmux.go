@@ -13,7 +13,7 @@ import (
 
 var ErrNoServer = errors.New("no tmux server running")
 
-const Sep = "\x1f"
+const Sep = "\t"
 
 type Client struct {
 	Bin    string
@@ -59,7 +59,7 @@ func (c Client) Args(args ...string) []string {
 }
 
 func (c Client) Run(args ...string) (string, error) {
-	cmd := exec.Command(c.Path(), c.Args(args...)...)
+	cmd := exec.Command(c.Path(), append([]string{"-u"}, c.Args(args...)...)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

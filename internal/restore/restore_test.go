@@ -75,14 +75,14 @@ func TestRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.has(t,
-		"new-session -d -s schema -x 200 -y 50 -n auth -c /work/auth -P -F '#{window_index}\x1f#{pane_id}'",
+		"new-session -d -s schema -x 200 -y 50 -n auth -c /work/auth -P -F '#{window_index}"+tmux.Sep+"#{pane_id}'",
 		"move-window -s =schema:0 -t =schema:1",
 		"split-window -d -t %0 -c /work/auth -P -F '#{pane_id}'",
 		"select-layout -t %0 'b25d,200x50,0,0{100x50,0,0,0,99x50,101,0,1}'",
 		"send-keys -t %0 -l 'claude --resume "+id+" --model opus'",
 		"send-keys -t %0 Enter",
 		"select-pane -t %1",
-		"new-window -d -t =schema:2 -c /work/api -P -F '#{window_index}\x1f#{pane_id}'",
+		"new-window -d -t =schema:2 -c /work/api -P -F '#{window_index}"+tmux.Sep+"#{pane_id}'",
 		"send-keys -t %2 -l 'npm run dev'",
 		"select-window -t =schema:2",
 	)
@@ -107,7 +107,7 @@ func TestRestoreOptions(t *testing.T) {
 	}
 	r.has(t,
 		"send-keys -t %0 -l 'claude --resume --model opus'",
-		"new-window -d -t =copy:2 -c /home/me -P -F '#{window_index}\x1f#{pane_id}'",
+		"new-window -d -t =copy:2 -c /home/me -P -F '#{window_index}"+tmux.Sep+"#{pane_id}'",
 		"send-keys -t %2 Enter",
 	)
 	for _, c := range r.calls {

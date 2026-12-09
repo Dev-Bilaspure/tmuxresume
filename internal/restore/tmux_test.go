@@ -63,7 +63,11 @@ func snapshotOf(t *testing.T, c tmux.Client, name string, sessions map[int]claud
 
 func TestRoundTrip(t *testing.T) {
 	c := startServer(t)
-	a, b, logs := dir(t), dir(t), dir(t)
+	a, b := dir(t), dir(t)
+	logs := filepath.Join(dir(t), "café logs")
+	if err := os.Mkdir(logs, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	run := func(args ...string) string {
 		t.Helper()
 		out, err := c.Run(args...)
@@ -75,7 +79,7 @@ func TestRoundTrip(t *testing.T) {
 
 	run("new-session", "-d", "-s", "src", "-x", "160", "-y", "40", "-n", "code", "-c", a)
 	run("split-window", "-h", "-t", "=src:0", "-c", b)
-	run("new-window", "-t", "=src:3", "-n", "logs", "-c", logs, "sleep 300")
+	run("new-window", "-t", "=src:3", "-n", "lögs", "-c", logs, "sleep 300")
 	run("new-window", "-t", "=src:5", "-n", "agent", "-c", a, "sleep 301")
 	agentPID, err := strconv.Atoi(run("display-message", "-p", "-t", "=src:5", "#{pane_pid}"))
 	if err != nil {
@@ -109,9 +113,10 @@ func TestRoundTrip(t *testing.T) {
 		t.Errorf("layout = %s, want %s", dst.Windows[0].Layout, src.Windows[0].Layout)
 	}
 
-	waitFor(t, func() bool {
-		return strings.Contains(run("capture-pane", "-p", "-t", "=dst:3"), "sleep 300") &&
-			strings.Contains(run("capture-pane", "-p", "-t", "=dst:5"), "claude --resume "+id)
+	waitFor(t, func() (bool, string) {
+		logs, agent := run("capture-pane", "-p", "-t", "=dst:3"), run("capture-pane", "-p", "-t", "=dst:5")
+		ok := strings.Contains(logs, "sleep 300") && strings.Contains(agent, "claude --resume "+id)
+		return ok, fmt.Sprintf("programs: %+v / %+v\nwindow 3:\n%s\nwindow 5:\n%s", src.Windows[1].Panes[0].Program, src.Windows[2].Panes[0].Program, logs, agent)
 	})
 }
 
@@ -122,12 +127,14 @@ func geometry(layout string) string {
 	return paneIDs.ReplaceAllString(cells, "$1")
 }
 
-func waitFor(t *testing.T, ok func() bool) {
+func waitFor(t *testing.T, check func() (bool, string)) {
 	t.Helper()
+	var state string
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if ok() {
+		var ok bool
+		if ok, state = check(); ok {
 			return
 		}
 	}
-	t.Error("condition not met in time")
+	t.Errorf("condition not met in time; last state:\n%s", state)
 }
