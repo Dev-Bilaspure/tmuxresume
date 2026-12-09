@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/claude"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
@@ -20,12 +21,13 @@ type Runner interface {
 }
 
 type Options struct {
-	Name      string
-	Home      string
-	Runs      func(command string) bool
-	ClaudeHas func(id string) bool
-	DirExists func(path string) bool
-	Warnf     func(format string, args ...any)
+	Name       string
+	Home       string
+	Runs       func(command string) bool
+	ClaudeHas  func(id string) bool
+	DirExists  func(path string) bool
+	Warnf      func(format string, args ...any)
+	PromptWait time.Duration
 }
 
 func (o *Options) fill() {
@@ -46,6 +48,9 @@ func (o *Options) fill() {
 	}
 	if o.Home == "" {
 		o.Home, _ = os.UserHomeDir()
+	}
+	if o.PromptWait == 0 {
+		o.PromptWait = 3 * time.Second
 	}
 }
 
@@ -75,6 +80,11 @@ type builder struct {
 }
 
 func (b *builder) restore(windows []snapshot.Window) error {
+	type launch struct {
+		pane    string
+		program snapshot.Program
+	}
+	var launches []launch
 	active := windows[0].Index
 	for i, w := range windows {
 		panes, err := b.window(w, i == 0)
@@ -83,9 +93,7 @@ func (b *builder) restore(windows []snapshot.Window) error {
 		}
 		focus := panes[0]
 		for j, p := range w.Panes {
-			if err := b.launch(panes[j], p); err != nil {
-				return err
-			}
+			launches = append(launches, launch{panes[j], p.Program})
 			if p.Active {
 				focus = panes[j]
 			}
@@ -100,6 +108,11 @@ func (b *builder) restore(windows []snapshot.Window) error {
 		}
 		if w.Active {
 			active = w.Index
+		}
+	}
+	for _, l := range launches {
+		if err := b.launch(l.pane, l.program); err != nil {
+			return err
 		}
 	}
 	_, err := b.r.Run("select-window", "-t", b.target(strconv.Itoa(active)))
@@ -164,11 +177,12 @@ func (b *builder) dir(path string) string {
 	return b.o.Home
 }
 
-func (b *builder) launch(pane string, p snapshot.Pane) error {
-	command, run := b.command(p.Program)
+func (b *builder) launch(pane string, p snapshot.Program) error {
+	command, run := b.command(p)
 	if command == "" {
 		return nil
 	}
+	b.waitForPrompt(pane)
 	if _, err := b.r.Run("send-keys", "-t", pane, "-l", command); err != nil {
 		return err
 	}
@@ -177,6 +191,17 @@ func (b *builder) launch(pane string, p snapshot.Pane) error {
 	}
 	_, err := b.r.Run("send-keys", "-t", pane, "Enter")
 	return err
+}
+
+// waitForPrompt holds off typing until the pane's shell has drawn something,
+// otherwise the terminal echoes the keys and the shell then prints them again.
+func (b *builder) waitForPrompt(pane string) {
+	for deadline := time.Now().Add(b.o.PromptWait); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		out, err := b.r.Run("display-message", "-p", "-t", pane, "#{cursor_x},#{cursor_y}")
+		if err != nil || out != "0,0" {
+			return
+		}
+	}
 }
 
 func (b *builder) command(p snapshot.Program) (string, bool) {

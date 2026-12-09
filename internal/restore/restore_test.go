@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
@@ -128,6 +129,43 @@ func TestRestoreCleansUpOnFailure(t *testing.T) {
 	if last := r.calls[len(r.calls)-1]; last != "kill-session -t =schema" {
 		t.Errorf("last call = %q", last)
 	}
+}
+
+func TestRestoreWaitsForPrompt(t *testing.T) {
+	r := &promptRunner{fakeRunner: fakeRunner{base: "0"}, blank: 3}
+	if err := Restore(r, schema(), Options{DirExists: exists, PromptWait: time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	if r.checks < 4 {
+		t.Errorf("checked the prompt %d times, expected to keep polling while the cursor sat at 0,0", r.checks)
+	}
+
+	stuck := &promptRunner{fakeRunner: fakeRunner{base: "0"}, blank: 1 << 30}
+	start := time.Now()
+	if err := Restore(stuck, schema(), Options{DirExists: exists, PromptWait: 100 * time.Millisecond}); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > time.Second {
+		t.Error("did not give up on a pane that never draws a prompt")
+	}
+	stuck.has(t, "send-keys -t %2 -l 'npm run dev'")
+}
+
+type promptRunner struct {
+	fakeRunner
+	blank  int
+	checks int
+}
+
+func (p *promptRunner) Run(args ...string) (string, error) {
+	if args[0] != "display-message" {
+		return p.fakeRunner.Run(args...)
+	}
+	p.checks++
+	if p.checks <= p.blank {
+		return "0,0", nil
+	}
+	return "2,0", nil
 }
 
 func TestRestoreRejectsEmptySnapshot(t *testing.T) {
