@@ -7,6 +7,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -70,19 +71,28 @@ func showCmd(a *app) *cobra.Command {
 }
 
 func printSnapshot(w io.Writer, s snapshot.Snapshot) error {
+	width := 0
+	for _, p := range s.Panes() {
+		width = max(width, utf8.RuneCountInString(tildify(p.Cwd)))
+	}
 	fmt.Fprintf(w, "%s, saved %s\n", s.Session, ago(time.Since(s.SavedAt)))
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for _, win := range s.Windows {
 		mark := " "
 		if win.Active {
 			mark = "*"
 		}
-		fmt.Fprintf(tw, "%s %d: %s\n", mark, win.Index, win.Name)
+		fmt.Fprintf(w, "%s %d: %s\n", mark, win.Index, win.Name)
 		for _, p := range win.Panes {
-			fmt.Fprintf(tw, "     %s\t%s\t%s\n", tildify(p.Cwd), p.Program.Kind, describe(p.Program))
+			line := fmt.Sprintf("    %-*s  %s", width, tildify(p.Cwd), p.Program.Kind)
+			if d := describe(p.Program); d != "" {
+				line += "  " + d
+			}
+			if _, err := fmt.Fprintln(w, line); err != nil {
+				return err
+			}
 		}
 	}
-	return tw.Flush()
+	return nil
 }
 
 func describe(p snapshot.Program) string {
