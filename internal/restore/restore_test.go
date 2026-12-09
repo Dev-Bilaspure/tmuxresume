@@ -1,0 +1,149 @@
+package restore
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
+)
+
+const id = "cf935f03-d89f-4570-a838-07eb766d3df5"
+
+type fakeRunner struct {
+	calls   []string
+	base    string
+	panes   int
+	failOn  string
+	outputs map[string]string
+}
+
+func (f *fakeRunner) Run(args ...string) (string, error) {
+	call := shell.Join(args)
+	f.calls = append(f.calls, call)
+	if f.failOn != "" && strings.HasPrefix(call, f.failOn) {
+		return "", errors.New("boom")
+	}
+	pane := fmt.Sprintf("%%%d", f.panes)
+	switch args[0] {
+	case "new-session":
+		f.panes++
+		return f.base + tmux.Sep + pane, nil
+	case "new-window":
+		f.panes++
+		t := args[slices.Index(args, "-t")+1]
+		return t[strings.LastIndexByte(t, ':')+1:] + tmux.Sep + pane, nil
+	case "split-window":
+		f.panes++
+		return pane, nil
+	}
+	return "", nil
+}
+
+func (f *fakeRunner) has(t *testing.T, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !slices.Contains(f.calls, w) {
+			t.Errorf("missing call %q in:\n%s", w, strings.Join(f.calls, "\n"))
+		}
+	}
+}
+
+func schema() snapshot.Snapshot {
+	return snapshot.Snapshot{
+		Session: "schema",
+		Windows: []snapshot.Window{
+			{Index: 1, Name: "auth", Layout: "b25d,200x50,0,0{100x50,0,0,0,99x50,101,0,1}", Panes: []snapshot.Pane{
+				{Index: 0, Cwd: "/work/auth", Program: snapshot.Program{Kind: snapshot.Claude, Claude: &snapshot.ClaudeSession{ID: id, Name: "auth-service", Flags: []string{"--model", "opus"}}}},
+				{Index: 1, Cwd: "/work/auth", Active: true, Program: snapshot.Program{Kind: snapshot.Shell}},
+			}},
+			{Index: 2, Name: "zsh", AutoRename: true, Active: true, Layout: "abcd,200x50,0,0,2", Panes: []snapshot.Pane{
+				{Index: 0, Cwd: "/work/api", Program: snapshot.Program{Kind: snapshot.Command, Command: []string{"npm", "run", "dev"}}},
+			}},
+		},
+	}
+}
+
+func exists(string) bool { return true }
+
+func TestRestore(t *testing.T) {
+	r := &fakeRunner{base: "0"}
+	if err := Restore(r, schema(), Options{DirExists: exists}); err != nil {
+		t.Fatal(err)
+	}
+	r.has(t,
+		"new-session -d -s schema -x 200 -y 50 -n auth -c /work/auth -P -F '#{window_index}\x1f#{pane_id}'",
+		"move-window -s =schema:0 -t =schema:1",
+		"split-window -d -t %0 -c /work/auth -P -F '#{pane_id}'",
+		"select-layout -t %0 'b25d,200x50,0,0{100x50,0,0,0,99x50,101,0,1}'",
+		"send-keys -t %0 -l 'claude --resume "+id+" --model opus'",
+		"send-keys -t %0 Enter",
+		"select-pane -t %1",
+		"new-window -d -t =schema:2 -c /work/api -P -F '#{window_index}\x1f#{pane_id}'",
+		"send-keys -t %2 -l 'npm run dev'",
+		"select-window -t =schema:2",
+	)
+	if slices.Contains(r.calls, "send-keys -t %2 Enter") {
+		t.Error("arbitrary command was executed instead of staged")
+	}
+}
+
+func TestRestoreOptions(t *testing.T) {
+	r := &fakeRunner{base: "1"}
+	var warnings []string
+	err := Restore(r, schema(), Options{
+		Name:      "copy",
+		Home:      "/home/me",
+		DirExists: func(p string) bool { return p != "/work/api" },
+		ClaudeHas: func(string) bool { return false },
+		Runs:      func(c string) bool { return c == "npm run dev" },
+		Warnf:     func(f string, a ...any) { warnings = append(warnings, fmt.Sprintf(f, a...)) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.has(t,
+		"send-keys -t %0 -l 'claude --resume --model opus'",
+		"new-window -d -t =copy:2 -c /home/me -P -F '#{window_index}\x1f#{pane_id}'",
+		"send-keys -t %2 Enter",
+	)
+	for _, c := range r.calls {
+		if strings.HasPrefix(c, "move-window") {
+			t.Error("moved a window already at the right index")
+		}
+	}
+	if len(warnings) != 2 {
+		t.Errorf("warnings = %q", warnings)
+	}
+}
+
+func TestRestoreCleansUpOnFailure(t *testing.T) {
+	r := &fakeRunner{base: "1", failOn: "new-window"}
+	if err := Restore(r, schema(), Options{DirExists: exists}); err == nil {
+		t.Fatal("expected error")
+	}
+	if last := r.calls[len(r.calls)-1]; last != "kill-session -t =schema" {
+		t.Errorf("last call = %q", last)
+	}
+}
+
+func TestRestoreRejectsEmptySnapshot(t *testing.T) {
+	if err := Restore(&fakeRunner{}, snapshot.Snapshot{Session: "x"}, Options{}); err == nil {
+		t.Error("expected error")
+	}
+}
+
+func TestLayoutSize(t *testing.T) {
+	if x, y, ok := layoutSize("b25d,200x50,0,0{100x50,0,0,0,99x50,101,0,1}"); !ok || x != "200" || y != "50" {
+		t.Errorf("got %s %s %v", x, y, ok)
+	}
+	for _, bad := range []string{"", "nonsense", "a,bxc,0"} {
+		if _, _, ok := layoutSize(bad); ok {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}

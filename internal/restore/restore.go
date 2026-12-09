@@ -1,0 +1,213 @@
+package restore
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/Dev-Bilaspure/tmuxresume/internal/claude"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
+)
+
+type Runner interface {
+	Run(args ...string) (string, error)
+}
+
+type Options struct {
+	Name      string
+	Home      string
+	Runs      func(command string) bool
+	ClaudeHas func(id string) bool
+	DirExists func(path string) bool
+	Warnf     func(format string, args ...any)
+}
+
+func (o *Options) fill() {
+	if o.Runs == nil {
+		o.Runs = func(string) bool { return false }
+	}
+	if o.ClaudeHas == nil {
+		o.ClaudeHas = func(string) bool { return true }
+	}
+	if o.DirExists == nil {
+		o.DirExists = func(p string) bool {
+			info, err := os.Stat(p)
+			return err == nil && info.IsDir()
+		}
+	}
+	if o.Warnf == nil {
+		o.Warnf = func(string, ...any) {}
+	}
+	if o.Home == "" {
+		o.Home, _ = os.UserHomeDir()
+	}
+}
+
+func Restore(r Runner, s snapshot.Snapshot, o Options) error {
+	o.fill()
+	var windows []snapshot.Window
+	for _, w := range s.Windows {
+		if len(w.Panes) > 0 {
+			windows = append(windows, w)
+		}
+	}
+	if len(windows) == 0 {
+		return errors.New("snapshot has no windows")
+	}
+	b := builder{r: r, o: o, name: cmp.Or(o.Name, s.Session)}
+	if err := b.restore(windows); err != nil {
+		_, _ = r.Run("kill-session", "-t", "="+b.name)
+		return err
+	}
+	return nil
+}
+
+type builder struct {
+	r    Runner
+	o    Options
+	name string
+}
+
+func (b *builder) restore(windows []snapshot.Window) error {
+	active := windows[0].Index
+	for i, w := range windows {
+		panes, err := b.window(w, i == 0)
+		if err != nil {
+			return err
+		}
+		focus := panes[0]
+		for j, p := range w.Panes {
+			if err := b.launch(panes[j], p); err != nil {
+				return err
+			}
+			if p.Active {
+				focus = panes[j]
+			}
+		}
+		if _, err := b.r.Run("select-pane", "-t", focus); err != nil {
+			return err
+		}
+		if w.Zoomed && len(panes) > 1 {
+			if _, err := b.r.Run("resize-pane", "-Z", "-t", focus); err != nil {
+				return err
+			}
+		}
+		if w.Active {
+			active = w.Index
+		}
+	}
+	_, err := b.r.Run("select-window", "-t", b.target(strconv.Itoa(active)))
+	return err
+}
+
+func (b *builder) target(index string) string {
+	return "=" + b.name + ":" + index
+}
+
+func (b *builder) window(w snapshot.Window, first bool) ([]string, error) {
+	want := strconv.Itoa(w.Index)
+	args := []string{"new-window", "-d", "-t", b.target(want)}
+	if first {
+		args = []string{"new-session", "-d", "-s", b.name}
+		if x, y, ok := layoutSize(w.Layout); ok {
+			args = append(args, "-x", x, "-y", y)
+		}
+	}
+	if !w.AutoRename {
+		args = append(args, "-n", w.Name)
+	}
+	args = append(args, "-c", b.dir(w.Panes[0].Cwd), "-P", "-F", "#{window_index}"+tmux.Sep+"#{pane_id}")
+	out, err := b.r.Run(args...)
+	if err != nil {
+		return nil, err
+	}
+	index, pane, ok := strings.Cut(out, tmux.Sep)
+	if !ok {
+		return nil, fmt.Errorf("unexpected tmux output %q", out)
+	}
+	if first && index != want {
+		if _, err := b.r.Run("move-window", "-s", b.target(index), "-t", b.target(want)); err != nil {
+			return nil, err
+		}
+	}
+
+	panes := []string{pane}
+	for _, p := range w.Panes[1:] {
+		id, err := b.r.Run("split-window", "-d", "-t", pane, "-c", b.dir(p.Cwd), "-P", "-F", "#{pane_id}")
+		if err != nil {
+			return nil, err
+		}
+		panes = append(panes, id)
+		if _, err := b.r.Run("select-layout", "-t", pane, "tiled"); err != nil {
+			return nil, err
+		}
+	}
+	if len(panes) > 1 && w.Layout != "" {
+		if _, err := b.r.Run("select-layout", "-t", pane, w.Layout); err != nil {
+			b.o.Warnf("window %d (%s): kept a tiled layout: %v", w.Index, w.Name, err)
+		}
+	}
+	return panes, nil
+}
+
+func (b *builder) dir(path string) string {
+	if path != "" && b.o.DirExists(path) {
+		return path
+	}
+	b.o.Warnf("%s no longer exists, using %s", path, b.o.Home)
+	return b.o.Home
+}
+
+func (b *builder) launch(pane string, p snapshot.Pane) error {
+	command, run := b.command(p.Program)
+	if command == "" {
+		return nil
+	}
+	if _, err := b.r.Run("send-keys", "-t", pane, "-l", command); err != nil {
+		return err
+	}
+	if !run {
+		return nil
+	}
+	_, err := b.r.Run("send-keys", "-t", pane, "Enter")
+	return err
+}
+
+func (b *builder) command(p snapshot.Program) (string, bool) {
+	switch p.Kind {
+	case snapshot.Claude:
+		var c snapshot.ClaudeSession
+		if p.Claude != nil {
+			c = *p.Claude
+		}
+		if c.ID != "" && !b.o.ClaudeHas(c.ID) {
+			b.o.Warnf("Claude session %s has no transcript any more, opening the picker instead", cmp.Or(c.Name, c.ID))
+			c.ID = ""
+		}
+		return shell.Join(claude.ResumeArgs(c.ID, c.Flags)), true
+	case snapshot.Command:
+		command := shell.Join(p.Command)
+		return command, b.o.Runs(command)
+	}
+	return "", false
+}
+
+func layoutSize(layout string) (string, string, bool) {
+	_, rest, _ := strings.Cut(layout, ",")
+	dims, _, _ := strings.Cut(rest, ",")
+	x, y, ok := strings.Cut(dims, "x")
+	if !ok || !digits(x) || !digits(y) {
+		return "", "", false
+	}
+	return x, y, true
+}
+
+func digits(s string) bool {
+	_, err := strconv.Atoi(s)
+	return err == nil && !strings.HasPrefix(s, "-")
+}
