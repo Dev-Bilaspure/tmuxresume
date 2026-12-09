@@ -175,10 +175,13 @@ func (a *app) doctor() {
 
 	conf := tmuxConf()
 	data, _ := os.ReadFile(conf)
-	if startsWatcher(string(data)) {
+	switch strings.TrimSpace(watchLinePattern.FindString(string(data))) {
+	case watchLine:
 		check(true, "tmux.conf", tildify(conf)+" starts the watcher")
-	} else {
+	case "":
 		check(false, "tmux.conf", tildify(conf)+" doesn't start the watcher; run `tmuxresume init`")
+	default:
+		check(false, "tmux.conf", tildify(conf)+" has an outdated tmuxresume line; run `tmuxresume init` to update it")
 	}
 
 	running, err := claude.Running(claude.ConfigDir())
