@@ -2,6 +2,7 @@ package restore
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -198,16 +199,22 @@ func (b *builder) command(p snapshot.Program) (string, bool) {
 }
 
 func layoutSize(layout string) (string, string, bool) {
+	if strings.HasPrefix(layout, "{") {
+		var l struct {
+			L struct{ W, H int }
+		}
+		if json.Unmarshal([]byte(layout), &l) != nil || l.L.W <= 0 || l.L.H <= 0 {
+			return "", "", false
+		}
+		return strconv.Itoa(l.L.W), strconv.Itoa(l.L.H), true
+	}
 	_, rest, _ := strings.Cut(layout, ",")
 	dims, _, _ := strings.Cut(rest, ",")
 	x, y, ok := strings.Cut(dims, "x")
-	if !ok || !digits(x) || !digits(y) {
+	w, errW := strconv.Atoi(x)
+	h, errH := strconv.Atoi(y)
+	if !ok || errW != nil || errH != nil || w <= 0 || h <= 0 {
 		return "", "", false
 	}
 	return x, y, true
-}
-
-func digits(s string) bool {
-	_, err := strconv.Atoi(s)
-	return err == nil && !strings.HasPrefix(s, "-")
 }

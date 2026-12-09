@@ -137,10 +137,16 @@ func TestRestoreRejectsEmptySnapshot(t *testing.T) {
 }
 
 func TestLayoutSize(t *testing.T) {
-	if x, y, ok := layoutSize("b25d,200x50,0,0{100x50,0,0,0,99x50,101,0,1}"); !ok || x != "200" || y != "50" {
-		t.Errorf("got %s %s %v", x, y, ok)
+	layouts := []string{
+		"b25d,200x50,0,0{100x50,0,0,0,99x50,101,0,1}",
+		`{"V":2,"L":{"t":"h","w":200,"h":50,"x":0,"y":0,"c":[{"t":"p","w":100,"h":50,"x":0,"y":0,"i":0,"I":"%1"}]}}`,
 	}
-	for _, bad := range []string{"", "nonsense", "a,bxc,0"} {
+	for _, l := range layouts {
+		if x, y, ok := layoutSize(l); !ok || x != "200" || y != "50" {
+			t.Errorf("%s: got %s %s %v", l, x, y, ok)
+		}
+	}
+	for _, bad := range []string{"", "nonsense", "a,bxc,0", "a,-5x10,0", "{", `{"V":2}`} {
 		if _, _, ok := layoutSize(bad); ok {
 			t.Errorf("accepted %q", bad)
 		}

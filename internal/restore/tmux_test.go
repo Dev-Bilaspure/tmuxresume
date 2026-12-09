@@ -120,9 +120,15 @@ func TestRoundTrip(t *testing.T) {
 	})
 }
 
-var paneIDs = regexp.MustCompile(`(\d+x\d+,\d+,\d+),\d+`)
+var (
+	paneIDs     = regexp.MustCompile(`(\d+x\d+,\d+,\d+),\d+`)
+	jsonPaneIDs = regexp.MustCompile(`,"I":"%\d+"`)
+)
 
 func geometry(layout string) string {
+	if strings.HasPrefix(layout, "{") {
+		return jsonPaneIDs.ReplaceAllString(layout, "")
+	}
 	_, cells, _ := strings.Cut(layout, ",")
 	return paneIDs.ReplaceAllString(cells, "$1")
 }
