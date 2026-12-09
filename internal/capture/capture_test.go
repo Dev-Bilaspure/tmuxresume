@@ -1,0 +1,107 @@
+package capture
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/Dev-Bilaspure/tmuxresume/internal/claude"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/proc"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
+)
+
+const sessionID = "cf935f03-d89f-4570-a838-07eb766d3df5"
+
+func procs() *proc.Table {
+	argv := map[int][]string{
+		21: {"claude", "--model", "opus"},
+		31: {"npm", "run", "dev"},
+		32: {"node", "vite"},
+		41: {"caffeinate", "-i", "claude"},
+		42: {"claude", "--resume", sessionID},
+		60: {"htop"},
+	}
+	return proc.NewTable([]proc.Entry{
+		{PID: 10, PPID: 1, Name: "-zsh"},
+		{PID: 20, PPID: 1, Name: "zsh"},
+		{PID: 21, PPID: 20, Name: "claude"},
+		{PID: 22, PPID: 21, Name: "node"},
+		{PID: 30, PPID: 1, Name: "zsh"},
+		{PID: 31, PPID: 30, Name: "npm"},
+		{PID: 32, PPID: 31, Name: "node"},
+		{PID: 40, PPID: 1, Name: "bash"},
+		{PID: 41, PPID: 40, Name: "caffeinate"},
+		{PID: 42, PPID: 41, Name: "claude"},
+		{PID: 50, PPID: 1, Name: "zsh"},
+		{PID: 51, PPID: 50, Name: "sleep"},
+		{PID: 60, PPID: 1, Name: "htop"},
+	}, func(pid int) ([]string, error) { return argv[pid], nil })
+}
+
+func pane(window, index, pid int, command string) tmux.Pane {
+	return tmux.Pane{
+		SessionID: "$1", SessionName: "schema", WindowIndex: window, WindowName: "w", Layout: "l",
+		PaneIndex: index, PID: pid, Path: "/pane", Command: command,
+	}
+}
+
+func TestPrograms(t *testing.T) {
+	c := Capturer{
+		Procs:  procs(),
+		Claude: map[int]claude.Session{21: {PID: 21, ID: sessionID, Name: "auth-service", Cwd: "/work/auth"}},
+		Now:    time.Unix(1, 0),
+	}
+	cases := []struct {
+		name string
+		pane tmux.Pane
+		want snapshot.Program
+		cwd  string
+	}{
+		{"idle shell", pane(1, 0, 10, "zsh"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
+		{"claude from session file", pane(1, 1, 20, "claude"), snapshot.Program{Kind: snapshot.Claude, Claude: &snapshot.ClaudeSession{ID: sessionID, Name: "auth-service", Flags: []string{"--model", "opus"}}}, "/work/auth"},
+		{"command", pane(2, 0, 30, "npm"), snapshot.Program{Kind: snapshot.Command, Command: []string{"npm", "run", "dev"}}, "/pane"},
+		{"wrapped claude from argv", pane(3, 0, 40, "caffeinate"), snapshot.Program{Kind: snapshot.Claude, Claude: &snapshot.ClaudeSession{ID: sessionID}}, "/pane"},
+		{"background job at prompt", pane(4, 0, 50, "zsh"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
+		{"pane started with a command", pane(5, 0, 60, "htop"), snapshot.Program{Kind: snapshot.Command, Command: []string{"htop"}}, "/pane"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := c.Sessions([]tmux.Pane{tc.pane})
+			got := s[0].Snapshot.Windows[0].Panes[0]
+			want := snapshot.Snapshot{Windows: []snapshot.Window{{Panes: []snapshot.Pane{{Program: tc.want}}}}}
+			have := snapshot.Snapshot{Windows: []snapshot.Window{{Panes: []snapshot.Pane{{Program: got.Program}}}}}
+			if !have.Equal(want) {
+				t.Errorf("program = %+v, want %+v", got.Program, tc.want)
+			}
+			if got.Cwd != tc.cwd {
+				t.Errorf("cwd = %s, want %s", got.Cwd, tc.cwd)
+			}
+		})
+	}
+}
+
+func TestSessionsGroupsAndSorts(t *testing.T) {
+	other := pane(1, 0, 10, "zsh")
+	other.SessionID, other.SessionName = "$2", "dev"
+	panes := []tmux.Pane{pane(2, 1, 10, "zsh"), pane(2, 0, 10, "zsh"), other, pane(1, 0, 10, "zsh")}
+
+	sessions := Capturer{Procs: procs(), Host: "mac"}.Sessions(panes)
+	if len(sessions) != 2 || sessions[0].Snapshot.Session != "schema" || sessions[1].ID != "$2" {
+		t.Fatalf("unexpected sessions: %+v", sessions)
+	}
+	s := sessions[0].Snapshot
+	var order []int
+	for _, w := range s.Windows {
+		order = append(order, w.Index)
+		for _, p := range w.Panes {
+			order = append(order, p.Index)
+		}
+	}
+	if !slices.Equal(order, []int{1, 0, 2, 0, 1}) {
+		t.Errorf("order = %v", order)
+	}
+	if s.Host != "mac" || s.Version != snapshot.Version {
+		t.Errorf("metadata not set: %+v", s)
+	}
+}
