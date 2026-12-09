@@ -3,7 +3,6 @@ package snapshot
 import (
 	"bytes"
 	"encoding/json"
-	"strings"
 	"time"
 )
 
@@ -82,32 +81,13 @@ func (s Snapshot) Count(kind Kind) int {
 	return n
 }
 
-// Assets lists what a restore would bring back; a snapshot that lacks any
-// asset of another is a lossy successor of it.
-func (s Snapshot) Assets() map[string]int {
-	assets := map[string]int{}
-	for _, p := range s.Panes() {
-		assets["pane"]++
-		switch p.Program.Kind {
-		case Claude:
-			id := ""
-			if p.Program.Claude != nil {
-				id = p.Program.Claude.ID
-			}
-			assets["claude:"+id]++
-		case Command:
-			assets["command:"+strings.Join(p.Program.Command, "\x00")]++
-		}
-	}
-	return assets
+// Loses reports whether next has fewer panes, or fewer panes running a
+// program, than s. Those are the changes a shutdown produces; a program
+// changing identity, such as a new Claude conversation, is not a loss.
+func (s Snapshot) Loses(next Snapshot) bool {
+	return len(next.Panes()) < len(s.Panes()) || next.programs() < s.programs()
 }
 
-func (s Snapshot) Loses(next Snapshot) bool {
-	have := next.Assets()
-	for k, n := range s.Assets() {
-		if have[k] < n {
-			return true
-		}
-	}
-	return false
+func (s Snapshot) programs() int {
+	return len(s.Panes()) - s.Count(Shell)
 }

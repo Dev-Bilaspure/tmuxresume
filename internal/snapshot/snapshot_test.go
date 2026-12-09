@@ -70,7 +70,19 @@ func TestLoses(t *testing.T) {
 
 	cleared := sample()
 	cleared.Windows[0].Panes[0].Program.Claude = &ClaudeSession{ID: "b"}
-	if !base.Loses(cleared) {
-		t.Error("claude switching session is treated as a loss")
+	if base.Loses(cleared) {
+		t.Error("claude switching conversation is not a loss")
+	}
+
+	starting := sample()
+	starting.Windows[0].Panes[0].Program = Program{Kind: Command, Command: []string{"bash", "claude"}}
+	if starting.Loses(sample()) {
+		t.Error("a command turning out to be claude is not a loss")
+	}
+
+	stopped := sample()
+	stopped.Windows[1].Panes[0].Program = Program{Kind: Shell}
+	if !base.Loses(stopped) {
+		t.Error("a command exiting is a loss")
 	}
 }
