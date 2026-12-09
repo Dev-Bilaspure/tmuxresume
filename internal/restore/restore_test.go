@@ -15,11 +15,10 @@ import (
 const id = "cf935f03-d89f-4570-a838-07eb766d3df5"
 
 type fakeRunner struct {
-	calls   []string
-	base    string
-	panes   int
-	failOn  string
-	outputs map[string]string
+	calls  []string
+	base   string
+	panes  int
+	failOn string
 }
 
 func (f *fakeRunner) Run(args ...string) (string, error) {

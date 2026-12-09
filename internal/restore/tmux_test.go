@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -76,8 +77,10 @@ func TestRoundTrip(t *testing.T) {
 	run("split-window", "-h", "-t", "=src:0", "-c", b)
 	run("new-window", "-t", "=src:3", "-n", "logs", "-c", logs, "sleep 300")
 	run("new-window", "-t", "=src:5", "-n", "agent", "-c", a, "sleep 301")
-	agentPID := 0
-	fmt.Sscan(run("display-message", "-p", "-t", "=src:5", "#{pane_pid}"), &agentPID)
+	agentPID, err := strconv.Atoi(run("display-message", "-p", "-t", "=src:5", "#{pane_pid}"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	run("select-window", "-t", "=src:3")
 
 	sessions := map[int]claude.Session{agentPID: {PID: agentPID, ID: id, Name: "auth-service", Cwd: a}}

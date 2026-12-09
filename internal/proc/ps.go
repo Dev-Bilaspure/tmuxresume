@@ -35,11 +35,3 @@ func parsePS(out string) []Entry {
 	}
 	return entries
 }
-
-func argsPS(pid int) ([]string, error) {
-	out, err := exec.Command("ps", "-ww", "-o", "args=", "-p", strconv.Itoa(pid)).Output()
-	if err != nil {
-		return nil, err
-	}
-	return strings.Fields(string(out)), nil
-}
