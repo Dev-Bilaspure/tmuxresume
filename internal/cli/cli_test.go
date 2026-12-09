@@ -1,0 +1,148 @@
+package cli
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Dev-Bilaspure/tmuxresume/internal/config"
+)
+
+func TestTracking(t *testing.T) {
+	cases := []struct {
+		name       string
+		track      []string
+		ignore     []string
+		names      []string
+		add        bool
+		wantTrack  []string
+		wantIgnore []string
+	}{
+		{"first track replaces default", []string{"*"}, nil, []string{"dev"}, true, []string{"dev"}, nil},
+		{"track appends", []string{"dev"}, nil, []string{"schema", "dev"}, true, []string{"dev", "schema"}, nil},
+		{"track lifts ignore", []string{"*"}, []string{"dev"}, []string{"dev"}, true, []string{"dev"}, []string{}},
+		{"untrack removes", []string{"dev", "schema"}, nil, []string{"dev"}, false, []string{"schema"}, nil},
+		{"untrack under wildcard ignores", []string{"*"}, nil, []string{"scratch"}, false, []string{"*"}, []string{"scratch"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.Config{Track: tc.track, Ignore: tc.ignore}
+			track, ignore := Tracking(cfg, tc.names, tc.add)
+			if !same(track, tc.wantTrack) || !same(ignore, tc.wantIgnore) {
+				t.Errorf("got track=%q ignore=%q", track, ignore)
+			}
+		})
+	}
+}
+
+func same(a, b []string) bool {
+	return len(a) == 0 && len(b) == 0 || slices.Equal(a, b)
+}
+
+func TestAddWatchLine(t *testing.T) {
+	line := `run-shell -b 'tmuxresume -S "#{socket_path}" watch'`
+
+	withTPM := "set -g mouse on\nset -g @plugin 'tmux-plugins/tpm'\nrun '~/.tmux/plugins/tpm/tpm'\n"
+	got := addWatchLine(withTPM, line)
+	if !strings.HasSuffix(got, line+"\n\nrun '~/.tmux/plugins/tpm/tpm'\n") {
+		t.Errorf("watch line not placed above TPM:\n%s", got)
+	}
+	if !startsWatcher(got) {
+		t.Error("startsWatcher missed the inserted line")
+	}
+
+	got = addWatchLine("set -g mouse on", line)
+	if !strings.HasPrefix(got, "set -g mouse on\n\n# tmuxresume") || !strings.HasSuffix(got, line+"\n") {
+		t.Errorf("unexpected append:\n%s", got)
+	}
+	if startsWatcher("set -g mouse on\n# run tmuxresume watch\n") {
+		t.Error("a comment should not count")
+	}
+}
+
+func TestAgo(t *testing.T) {
+	cases := map[time.Duration]string{
+		time.Second:      "just now",
+		30 * time.Second: "30s ago",
+		5 * time.Minute:  "5m ago",
+		3 * time.Hour:    "3h ago",
+		72 * time.Hour:   "3d ago",
+	}
+	for d, want := range cases {
+		if got := ago(d); got != want {
+			t.Errorf("ago(%v) = %s, want %s", d, got, want)
+		}
+	}
+}
+
+func TestEndToEnd(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	state := t.TempDir()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+
+	sock := fmt.Sprintf("tmuxresume-cli-%d", os.Getpid())
+	work, _ := filepath.EvalSymlinks(t.TempDir())
+	start := exec.Command("tmux", "-L", sock, "-f", "/dev/null", "new-session", "-d", "-s", "work", "-n", "editor", "-c", work)
+	start.Env = append(os.Environ(), "SHELL=/bin/sh")
+	if out, err := start.CombinedOutput(); err != nil {
+		t.Fatalf("start tmux: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
+	if err := exec.Command("tmux", "-L", sock, "new-window", "-t", "=work:4", "-n", "logs", "-c", work).Run(); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		a := &app{in: strings.NewReader(""), out: &out, errOut: &out}
+		root := newRoot(a, "test")
+		root.SetArgs(append([]string{"-L", sock}, args...))
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out.String())
+		}
+		return out.String()
+	}
+
+	if out := run("ls"); !strings.Contains(out, "No saved sessions") {
+		t.Errorf("ls before save:\n%s", out)
+	}
+	if out := run("save"); !strings.Contains(out, "Saved work (2 windows, 2 panes)") {
+		t.Errorf("save:\n%s", out)
+	}
+	if out := run("ls"); !strings.Contains(out, "work") || !strings.Contains(out, "running") {
+		t.Errorf("ls:\n%s", out)
+	}
+	if out := run("show", "work"); !strings.Contains(out, "4: logs") {
+		t.Errorf("show:\n%s", out)
+	}
+	if out := run("resume", "work", "--as", "copy", "--detached"); !strings.Contains(out, "copy is ready") {
+		t.Errorf("resume:\n%s", out)
+	}
+	if err := exec.Command("tmux", "-L", sock, "has-session", "-t", "=copy").Run(); err != nil {
+		t.Error("restored session is not running")
+	}
+	if out := run("resume", "missing", "--create", "--detached"); !strings.Contains(out, "missing is ready") {
+		t.Errorf("resume --create:\n%s", out)
+	}
+	if out := run("track", "work"); !strings.Contains(out, "Tracking work") {
+		t.Errorf("track:\n%s", out)
+	}
+	if out := run("save"); strings.Contains(out, "copy") {
+		t.Errorf("untracked session saved:\n%s", out)
+	}
+	if out := run("forget", "work"); !strings.Contains(out, "Forgot work") {
+		t.Errorf("forget:\n%s", out)
+	}
+}

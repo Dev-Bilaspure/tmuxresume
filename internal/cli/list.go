@@ -1,0 +1,140 @@
+package cli
+
+import (
+	"cmp"
+	"fmt"
+	"io"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
+)
+
+func lsCmd(a *app) *cobra.Command {
+	return &cobra.Command{
+		Use:     "ls",
+		Aliases: []string{"list"},
+		Short:   "List saved sessions",
+		Args:    cobra.NoArgs,
+		RunE:    func(*cobra.Command, []string) error { return a.list() },
+	}
+}
+
+func (a *app) list() error {
+	snaps, err := a.store.List()
+	if err != nil {
+		return err
+	}
+	if len(snaps) == 0 {
+		fmt.Fprintln(a.out, "No saved sessions yet.")
+		if !a.store.WatcherRunning() {
+			fmt.Fprintln(a.out, "Run `tmuxresume init` to start recording.")
+		}
+		return nil
+	}
+	running := a.running()
+	tw := tabwriter.NewWriter(a.out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "NAME\tWINDOWS\tPANES\tCLAUDE\tSAVED\tSTATUS")
+	for _, s := range snaps {
+		status := "saved"
+		if running[s.Session] {
+			status = "running"
+		}
+		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%s\t%s\n",
+			s.Session, len(s.Windows), len(s.Panes()), s.Count(snapshot.Claude), ago(time.Since(s.SavedAt)), status)
+	}
+	return tw.Flush()
+}
+
+func showCmd(a *app) *cobra.Command {
+	var id string
+	cmd := &cobra.Command{
+		Use:               "show <session>",
+		Short:             "Show what a saved session contains",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: a.completeSaved,
+		RunE: func(_ *cobra.Command, args []string) error {
+			snap, err := a.load(args[0], id)
+			if err != nil {
+				return err
+			}
+			return printSnapshot(a.out, snap)
+		},
+	}
+	cmd.Flags().StringVar(&id, "snapshot", "", "show an older snapshot (see tmuxresume history)")
+	return cmd
+}
+
+func printSnapshot(w io.Writer, s snapshot.Snapshot) error {
+	fmt.Fprintf(w, "%s, saved %s\n", s.Session, ago(time.Since(s.SavedAt)))
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, win := range s.Windows {
+		mark := " "
+		if win.Active {
+			mark = "*"
+		}
+		fmt.Fprintf(tw, "%s %d: %s\n", mark, win.Index, win.Name)
+		for _, p := range win.Panes {
+			fmt.Fprintf(tw, "     %s\t%s\t%s\n", tildify(p.Cwd), p.Program.Kind, describe(p.Program))
+		}
+	}
+	return tw.Flush()
+}
+
+func describe(p snapshot.Program) string {
+	switch p.Kind {
+	case snapshot.Claude:
+		if p.Claude == nil || p.Claude.ID == "" {
+			return "(unknown session)"
+		}
+		id := p.Claude.ID
+		if len(id) > 8 {
+			id = id[:8]
+		}
+		parts := []string{cmp.Or(p.Claude.Name, id)}
+		if p.Claude.Name != "" {
+			parts = append(parts, "("+id+")")
+		}
+		if len(p.Claude.Flags) > 0 {
+			parts = append(parts, shell.Join(p.Claude.Flags))
+		}
+		return strings.Join(parts, " ")
+	case snapshot.Command:
+		return shell.Join(p.Command)
+	}
+	return ""
+}
+
+func historyCmd(a *app) *cobra.Command {
+	return &cobra.Command{
+		Use:               "history <session>",
+		Short:             "List older snapshots of a session",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: a.completeSaved,
+		RunE: func(_ *cobra.Command, args []string) error {
+			entries, err := a.store.History(args[0])
+			if err != nil {
+				return err
+			}
+			if len(entries) == 0 {
+				fmt.Fprintf(a.out, "No older snapshots of %s.\n", args[0])
+				return nil
+			}
+			tw := tabwriter.NewWriter(a.out, 0, 0, 2, ' ', 0)
+			fmt.Fprintln(tw, "SNAPSHOT\tSAVED\tWINDOWS\tPANES\tCLAUDE")
+			for _, e := range entries {
+				s := e.Snapshot
+				fmt.Fprintf(tw, "%s\t%s\t%d\t%d\t%d\n", e.ID, ago(time.Since(s.SavedAt)), len(s.Windows), len(s.Panes()), s.Count(snapshot.Claude))
+			}
+			if err := tw.Flush(); err != nil {
+				return err
+			}
+			fmt.Fprintf(a.out, "\nRestore one with: tmuxresume resume %s --snapshot <SNAPSHOT>\n", shell.Quote(args[0]))
+			return nil
+		},
+	}
+}

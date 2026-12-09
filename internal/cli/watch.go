@@ -1,0 +1,94 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/Dev-Bilaspure/tmuxresume/internal/config"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/watch"
+)
+
+const maxLogSize = 1 << 20
+
+func watchCmd(a *app) *cobra.Command {
+	return &cobra.Command{
+		Use:    "watch",
+		Short:  "Record sessions until the tmux server exits (started by tmux)",
+		Args:   cobra.NoArgs,
+		Hidden: true,
+		RunE:   func(*cobra.Command, []string) error { return a.watch() },
+	}
+}
+
+func (a *app) watch() error {
+	lock, err := a.store.Lock()
+	if errors.Is(err, store.ErrLocked) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+
+	logger, closeLog, err := openLog(filepath.Join(a.store.Dir, "watch.log"))
+	if err != nil {
+		return err
+	}
+	defer closeLog()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+
+	live := &liveConfig{path: a.cfgPath, cfg: a.cfg}
+	w := &watch.Watcher{
+		Capture: a.capture,
+		Store:   a.store,
+		Tracks:  live.Tracks,
+		Grace:   a.cfg.Watch.Grace,
+		History: a.cfg.Watch.History,
+		Logf:    logger.Printf,
+	}
+	logger.Printf("watching tmux socket %s", a.tmux.Label())
+	return w.Run(ctx, a.cfg.Watch.Interval)
+}
+
+func openLog(path string) (*log.Logger, func(), error) {
+	if info, err := os.Stat(path); err == nil && info.Size() > maxLogSize {
+		_ = os.Remove(path)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open log: %w", err)
+	}
+	return log.New(f, "", log.LstdFlags), func() { f.Close() }, nil
+}
+
+type liveConfig struct {
+	path    string
+	modTime time.Time
+	cfg     config.Config
+}
+
+func (l *liveConfig) Tracks(session string) bool {
+	info, err := os.Stat(l.path)
+	switch {
+	case err != nil && !l.modTime.IsZero():
+		l.cfg, l.modTime = config.Default(), time.Time{}
+	case err == nil && !info.ModTime().Equal(l.modTime):
+		if cfg, err := config.Load(l.path); err == nil {
+			l.cfg = cfg
+		}
+		l.modTime = info.ModTime()
+	}
+	return l.cfg.Tracks(session)
+}

@@ -1,0 +1,140 @@
+package cli
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Dev-Bilaspure/tmuxresume/internal/capture"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/claude"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/config"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/proc"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
+)
+
+type app struct {
+	tmux    tmux.Client
+	store   store.Store
+	cfg     config.Config
+	cfgPath string
+	self    string
+
+	in          io.Reader
+	out, errOut io.Writer
+	interactive bool
+}
+
+func (a *app) setup(socketName, socketPath string) error {
+	a.tmux = tmux.FromEnv(socketName, socketPath)
+	root, err := store.DefaultRoot()
+	if err != nil {
+		return err
+	}
+	a.store = store.Store{Dir: filepath.Join(root, a.tmux.Label())}
+	a.cfgPath = config.Path()
+	a.cfg, err = config.Load(a.cfgPath)
+	return err
+}
+
+func (a *app) capture() ([]capture.Session, error) {
+	panes, err := a.tmux.Panes()
+	if err != nil {
+		return nil, err
+	}
+	procs, err := proc.Load()
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := claude.Running(claude.ConfigDir())
+	if err != nil {
+		return nil, err
+	}
+	host, _ := os.Hostname()
+	return capture.Capturer{Procs: procs, Claude: sessions, Host: host, Now: time.Now()}.Sessions(panes), nil
+}
+
+func (a *app) load(name, id string) (snapshot.Snapshot, error) {
+	if id != "" {
+		return a.store.LoadHistory(name, id)
+	}
+	snap, err := a.store.Load(name)
+	if errors.Is(err, store.ErrNotFound) {
+		return snap, fmt.Errorf("no saved session named %q (see tmuxresume ls)", name)
+	}
+	return snap, err
+}
+
+func (a *app) running() map[string]bool {
+	names, _ := a.tmux.Sessions()
+	running := map[string]bool{}
+	for _, n := range names {
+		running[n] = true
+	}
+	return running
+}
+
+func (a *app) ensureWatcher() error {
+	if a.self == "" || a.store.WatcherRunning() {
+		return nil
+	}
+	_, err := a.tmux.Run("run-shell", "-b", shell.Quote(a.self)+` -S "#{socket_path}" watch`)
+	return err
+}
+
+func (a *app) warnf(format string, args ...any) {
+	fmt.Fprintf(a.errOut, "warning: "+format+"\n", args...)
+}
+
+func (a *app) confirm(prompt string) bool {
+	fmt.Fprint(a.out, prompt+" [y/N] ")
+	line, _ := bufio.NewReader(a.in).ReadString('\n')
+	answer := strings.ToLower(strings.TrimSpace(line))
+	return answer == "y" || answer == "yes"
+}
+
+func (a *app) choose(prompt string, n int) (int, bool) {
+	fmt.Fprintf(a.out, "%s [1-%d]: ", prompt, n)
+	line, _ := bufio.NewReader(a.in).ReadString('\n')
+	i, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil || i < 1 || i > n {
+		return 0, false
+	}
+	return i - 1, true
+}
+
+func ago(d time.Duration) string {
+	switch {
+	case d < 10*time.Second:
+		return "just now"
+	case d < time.Minute:
+		return fmt.Sprintf("%ds ago", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	}
+	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+}
+
+func tildify(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return path
+	}
+	if path == home {
+		return "~"
+	}
+	if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); ok {
+		return filepath.Join("~", rest)
+	}
+	return path
+}
