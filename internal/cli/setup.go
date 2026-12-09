@@ -98,11 +98,14 @@ func startsWatcher(conf string) bool {
 }
 
 func watchLine() (string, error) {
-	exe := "tmuxresume"
-	if path, err := exec.LookPath(exe); err != nil || !sameFile(path) {
+	exe, err := exec.LookPath("tmuxresume")
+	if err != nil || !sameFile(exe) {
 		if exe, err = os.Executable(); err != nil {
 			return "", err
 		}
+	}
+	if exe, err = filepath.Abs(exe); err != nil {
+		return "", err
 	}
 	if strings.ContainsAny(exe, `'"$\`) {
 		return "", fmt.Errorf("can't reference %s from tmux.conf; install tmuxresume to a simpler path", exe)
