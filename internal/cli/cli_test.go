@@ -45,22 +45,27 @@ func same(a, b []string) bool {
 	return len(a) == 0 && len(b) == 0 || slices.Equal(a, b)
 }
 
-func TestAddWatchLine(t *testing.T) {
-	line := `run-shell -b 'tmuxresume -S "#{socket_path}" watch'`
-
+func TestWithWatchLine(t *testing.T) {
 	withTPM := "set -g mouse on\nset -g @plugin 'tmux-plugins/tpm'\nrun '~/.tmux/plugins/tpm/tpm'\n"
-	got := addWatchLine(withTPM, line)
-	if !strings.HasSuffix(got, line+"\n\nrun '~/.tmux/plugins/tpm/tpm'\n") {
+	got := withWatchLine(withTPM)
+	if !strings.HasSuffix(got, watchLine+"\n\nrun '~/.tmux/plugins/tpm/tpm'\n") {
 		t.Errorf("watch line not placed above TPM:\n%s", got)
 	}
 	if !startsWatcher(got) {
 		t.Error("startsWatcher missed the inserted line")
 	}
 
-	got = addWatchLine("set -g mouse on", line)
-	if !strings.HasPrefix(got, "set -g mouse on\n\n# tmuxresume") || !strings.HasSuffix(got, line+"\n") {
+	got = withWatchLine("set -g mouse on")
+	if !strings.HasPrefix(got, "set -g mouse on\n\n# tmuxresume") || !strings.HasSuffix(got, watchLine+"\n") {
 		t.Errorf("unexpected append:\n%s", got)
 	}
+
+	old := "# tmuxresume: record\nrun-shell -b '/Users/me/bin/tmuxresume -S \"#{socket_path}\" watch'\nrun '~/.tmux/plugins/tpm/tpm'\n"
+	want := "# tmuxresume: record\n" + watchLine + "\nrun '~/.tmux/plugins/tpm/tpm'\n"
+	if got := withWatchLine(old); got != want {
+		t.Errorf("old line not replaced:\n%s", got)
+	}
+
 	if startsWatcher("set -g mouse on\n# run tmuxresume watch\n") {
 		t.Error("a comment should not count")
 	}

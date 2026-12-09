@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -41,24 +40,25 @@ func (a *app) init(file string, yes bool) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if startsWatcher(string(data)) {
+	conf := string(data)
+	existing := strings.TrimSpace(watchLinePattern.FindString(conf))
+
+	switch {
+	case existing == watchLine:
 		fmt.Fprintf(a.out, "%s already starts the watcher.\n", tildify(file))
-	} else {
-		line, err := watchLine()
-		if err != nil {
+	case !yes && !a.confirm(initPrompt(tildify(file), existing)):
+		fmt.Fprintln(a.out, "Left tmux.conf alone. Recording stops when tmux exits until the line is added.")
+	default:
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			return err
 		}
-		if !yes && !a.confirm(fmt.Sprintf("Add this to %s?\n\n  %s\n\n", tildify(file), line)) {
-			fmt.Fprintln(a.out, "Left tmux.conf alone. Recording stops when tmux exits until the line is added.")
-		} else {
-			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-				return err
-			}
-			if err := os.WriteFile(file, []byte(addWatchLine(string(data), line)), 0o644); err != nil {
-				return err
-			}
-			fmt.Fprintf(a.out, "Updated %s.\n", tildify(file))
+		if err := os.WriteFile(file, []byte(withWatchLine(conf)), 0o644); err != nil {
+			return err
 		}
+		fmt.Fprintf(a.out, "Updated %s.\n", tildify(file))
+	}
+	if _, err := exec.LookPath("tmuxresume"); err != nil {
+		a.warnf("tmuxresume is not on your PATH, so tmux won't be able to start it. Put it in a directory on your PATH.")
 	}
 
 	if _, err := a.tmux.Sessions(); errors.Is(err, tmux.ErrNoServer) {
@@ -70,6 +70,13 @@ func (a *app) init(file string, yes bool) error {
 	}
 	fmt.Fprintln(a.out, "Recording the running tmux server. See saved sessions with `tmuxresume ls`.")
 	return nil
+}
+
+func initPrompt(file, existing string) string {
+	if existing == "" {
+		return fmt.Sprintf("Add this to %s?\n\n  %s\n\n", file, watchLine)
+	}
+	return fmt.Sprintf("Update the tmuxresume line in %s?\n\n  - %s\n  + %s\n\n", file, existing, watchLine)
 }
 
 func tmuxConf() string {
@@ -91,46 +98,26 @@ func tmuxConf() string {
 	return candidates[0]
 }
 
-var watchLinePattern = regexp.MustCompile(`(?m)^\s*run(-shell)?\b.*tmuxresume.*\bwatch\b`)
+// The watcher finds its server through $TMUX, which tmux sets for run-shell
+// jobs, and tmuxresume is looked up on PATH so a synced tmux.conf works on
+// every machine.
+const watchLine = `run-shell -b 'command -v tmuxresume >/dev/null && tmuxresume watch'`
+
+var watchLinePattern = regexp.MustCompile(`(?m)^[ \t]*run(-shell)?\b.*tmuxresume.*\bwatch\b.*$`)
 
 func startsWatcher(conf string) bool {
 	return watchLinePattern.MatchString(conf)
 }
 
-func watchLine() (string, error) {
-	exe, err := exec.LookPath("tmuxresume")
-	if err != nil || !sameFile(exe) {
-		if exe, err = os.Executable(); err != nil {
-			return "", err
-		}
-	}
-	if exe, err = filepath.Abs(exe); err != nil {
-		return "", err
-	}
-	if strings.ContainsAny(exe, `'"$\`) {
-		return "", fmt.Errorf("can't reference %s from tmux.conf; install tmuxresume to a simpler path", exe)
-	}
-	if strings.ContainsAny(exe, " \t") {
-		exe = strconv.Quote(exe)
-	}
-	return fmt.Sprintf(`run-shell -b '%s -S "#{socket_path}" watch'`, exe), nil
-}
-
-func sameFile(path string) bool {
-	self, err := os.Executable()
-	if err != nil {
-		return false
-	}
-	a, errA := os.Stat(path)
-	b, errB := os.Stat(self)
-	return errA == nil && errB == nil && os.SameFile(a, b)
-}
-
 var tpmLine = regexp.MustCompile(`(?m)^\s*run(-shell)?\b.*tpm`)
 
-// addWatchLine puts the watcher above TPM's run line, which TPM wants last.
-func addWatchLine(conf, line string) string {
-	block := "# tmuxresume: record sessions so they can be restored after a restart\n" + line + "\n"
+// withWatchLine replaces an older watcher line, or adds one above TPM's run
+// line, which TPM wants last.
+func withWatchLine(conf string) string {
+	if loc := watchLinePattern.FindStringIndex(conf); loc != nil {
+		return conf[:loc[0]] + watchLine + conf[loc[1]:]
+	}
+	block := "# tmuxresume: record sessions so they can be restored after a restart\n" + watchLine + "\n"
 	if loc := tpmLine.FindStringIndex(conf); loc != nil {
 		return conf[:loc[0]] + block + "\n" + conf[loc[0]:]
 	}
@@ -175,9 +162,13 @@ func (a *app) doctor() {
 		check(false, "server", err.Error())
 	default:
 		check(true, "server", fmt.Sprintf("running with %d sessions (socket %q)", len(sessions), a.tmux.Label()))
-		if a.store.WatcherRunning() {
+		data, _ := os.ReadFile(tmuxConf())
+		switch {
+		case a.store.WatcherRunning():
 			check(true, "watcher", "recording")
-		} else {
+		case startsWatcher(string(data)):
+			check(false, "watcher", "not running; tmux may not find tmuxresume on its PATH (try: tmux run 'command -v tmuxresume')")
+		default:
 			check(false, "watcher", "not running; run `tmuxresume init`")
 		}
 	}

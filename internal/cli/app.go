@@ -86,7 +86,7 @@ func (a *app) ensureWatcher() error {
 	if a.self == "" || a.store.WatcherRunning() {
 		return nil
 	}
-	_, err := a.tmux.Run("run-shell", "-b", shell.Quote(a.self)+` -S "#{socket_path}" watch`)
+	_, err := a.tmux.Run("run-shell", "-b", shell.Quote(a.self)+" watch")
 	return err
 }
 

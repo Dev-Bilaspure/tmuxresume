@@ -33,9 +33,16 @@ Then, once:
 tmuxresume init
 ```
 
-`init` adds one line to your tmux config so that every tmux server starts a
-small watcher, and starts that watcher in the server that is already running.
-That is the only setup. There is no config file to write.
+`init` asks before adding this line to your tmux config, and starts the
+watcher in the server that is already running:
+
+```tmux
+run-shell -b 'command -v tmuxresume >/dev/null && tmuxresume watch'
+```
+
+The line has no machine-specific paths, so it is safe to keep in a dotfiles
+repo shared between machines; where tmuxresume isn't installed it does
+nothing. That is the only setup. There is no config file to write.
 
 ## Usage
 
