@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Stand-in for the claude CLI, used only to record the demo. It registers
+# itself the way Claude Code does so tmuxresume can detect and resume it.
+set -uo pipefail
+
+config=${CLAUDE_CONFIG_DIR:?}
+id=""
+[[ ${1:-} == --resume ]] && id=${2:-}
+resumed=${id:+yes}
+id=${id:-$(uuidgen | tr '[:upper:]' '[:lower:]')}
+name=$(basename "$PWD")-agent
+
+project=$config/projects/$(pwd | tr / -)
+log=$project/$id.log
+mkdir -p "$config/sessions" "$project"
+touch "$project/$id.jsonl" "$log"
+printf '{"pid":%d,"sessionId":"%s","cwd":"%s","name":"%s"}\n' $$ "$id" "$PWD" "$name" >"$config/sessions/$$.json"
+trap 'rm -f "$config/sessions/$$.json"' EXIT
+
+dim=$'\e[2m' bold=$'\e[1m' cyan=$'\e[36m' reset=$'\e[0m'
+clear
+echo "${dim}claude (demo stand-in) · $name · ${id:0:8}${reset}"
+[[ -n $resumed ]] && echo "${dim}resumed conversation${reset}"
+cat "$log"
+
+answer() {
+	case $1 in
+	*undo*commit*) printf '%s\n\n%s\n' "${cyan}git reset --soft HEAD~1${reset}" "Moves the branch back one commit and keeps its changes staged." ;;
+	*) echo "(the demo stand-in only knows one answer)" ;;
+	esac
+}
+
+while true; do
+	printf '\n%s❯%s ' "$bold" "$reset"
+	IFS= read -r question || exit 0
+	reply=$(answer "$question")
+	printf '\n%s\n' "$reply"
+	printf '\n%s❯%s %s\n\n%s\n' "$bold" "$reset" "$question" "$reply" >>"$log"
+done
