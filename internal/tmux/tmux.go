@@ -1,0 +1,185 @@
+package tmux
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+var ErrNoServer = errors.New("no tmux server running")
+
+const Sep = "\x1f"
+
+type Client struct {
+	Bin    string
+	Socket string
+	Name   string
+}
+
+func FromEnv(name, socket string) Client {
+	if name == "" && socket == "" {
+		if env := os.Getenv("TMUX"); env != "" {
+			socket, _, _ = strings.Cut(env, ",")
+		}
+	}
+	return Client{Name: name, Socket: socket}
+}
+
+func (c Client) Label() string {
+	switch {
+	case c.Socket != "":
+		return filepath.Base(c.Socket)
+	case c.Name != "":
+		return c.Name
+	}
+	return "default"
+}
+
+func (c Client) Path() string {
+	if c.Bin != "" {
+		return c.Bin
+	}
+	return "tmux"
+}
+
+func (c Client) Args(args ...string) []string {
+	var global []string
+	switch {
+	case c.Socket != "":
+		global = []string{"-S", c.Socket}
+	case c.Name != "":
+		global = []string{"-L", c.Name}
+	}
+	return append(global, args...)
+}
+
+func (c Client) Run(args ...string) (string, error) {
+	cmd := exec.Command(c.Path(), c.Args(args...)...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if strings.HasPrefix(msg, "no server running") || strings.Contains(msg, "error connecting to") {
+			return "", ErrNoServer
+		}
+		if msg == "" {
+			msg = err.Error()
+		}
+		return "", fmt.Errorf("tmux %s: %s", args[0], msg)
+	}
+	return strings.TrimRight(string(out), "\n"), nil
+}
+
+func (c Client) Version() (string, error) {
+	out, err := exec.Command(c.Path(), "-V").Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+func (c Client) Sessions() ([]string, error) {
+	out, err := c.Run("list-sessions", "-F", "#{session_name}")
+	if err != nil || out == "" {
+		return nil, err
+	}
+	return strings.Split(out, "\n"), nil
+}
+
+func (c Client) HasSession(name string) bool {
+	_, err := c.Run("has-session", "-t", "="+name)
+	return err == nil
+}
+
+type Pane struct {
+	SessionID    string
+	SessionName  string
+	WindowIndex  int
+	WindowName   string
+	AutoRename   bool
+	Layout       string
+	WindowActive bool
+	Zoomed       bool
+	PaneID       string
+	PaneIndex    int
+	PaneActive   bool
+	PID          int
+	Path         string
+	Command      string
+}
+
+var paneFormat = strings.Join([]string{
+	"#{session_id}", "#{session_name}", "#{window_index}", "#{window_name}", "#{automatic-rename}",
+	"#{window_layout}", "#{window_active}", "#{window_zoomed_flag}", "#{pane_id}", "#{pane_index}",
+	"#{pane_active}", "#{pane_pid}", "#{pane_current_path}", "#{pane_current_command}",
+}, Sep)
+
+func (c Client) Panes() ([]Pane, error) {
+	out, err := c.Run("list-panes", "-a", "-F", paneFormat)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePanes(out)
+}
+
+func ParsePanes(out string) ([]Pane, error) {
+	var panes []Pane
+	for _, line := range strings.Split(out, "\n") {
+		if line == "" {
+			continue
+		}
+		r := fields{f: strings.Split(line, Sep)}
+		if len(r.f) != strings.Count(paneFormat, Sep)+1 {
+			return nil, fmt.Errorf("unexpected list-panes line: %q", line)
+		}
+		p := Pane{
+			SessionID:    r.str(),
+			SessionName:  r.str(),
+			WindowIndex:  r.int(),
+			WindowName:   r.str(),
+			AutoRename:   r.bool(),
+			Layout:       r.str(),
+			WindowActive: r.bool(),
+			Zoomed:       r.bool(),
+			PaneID:       r.str(),
+			PaneIndex:    r.int(),
+			PaneActive:   r.bool(),
+			PID:          r.int(),
+			Path:         r.str(),
+			Command:      r.str(),
+		}
+		if r.err != nil {
+			return nil, fmt.Errorf("parse list-panes line %q: %w", line, r.err)
+		}
+		panes = append(panes, p)
+	}
+	return panes, nil
+}
+
+type fields struct {
+	f   []string
+	i   int
+	err error
+}
+
+func (r *fields) str() string {
+	s := r.f[r.i]
+	r.i++
+	return s
+}
+
+func (r *fields) int() int {
+	n, err := strconv.Atoi(r.str())
+	if err != nil && r.err == nil {
+		r.err = err
+	}
+	return n
+}
+
+func (r *fields) bool() bool {
+	s := r.str()
+	return s == "1" || s == "on"
+}

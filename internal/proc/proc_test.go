@@ -1,0 +1,81 @@
+package proc
+
+import (
+	"encoding/binary"
+	"errors"
+	"os"
+	"slices"
+	"testing"
+)
+
+func TestTable(t *testing.T) {
+	tab := NewTable([]Entry{
+		{PID: 1, PPID: 0, Name: "launchd"},
+		{PID: 10, PPID: 1, Name: "-zsh"},
+		{PID: 12, PPID: 10, Name: "/usr/local/bin/node"},
+		{PID: 11, PPID: 10, Name: "sleep"},
+		{PID: 20, PPID: 12, Name: "esbuild"},
+	}, func(pid int) ([]string, error) {
+		if pid == 12 {
+			return []string{"node", "server.js"}, nil
+		}
+		return nil, errors.New("denied")
+	})
+
+	if got := tab.Children(10); !slices.Equal(got, []int{11, 12}) {
+		t.Errorf("Children = %v", got)
+	}
+	if got := tab.Descendants(10); !slices.Equal(got, []int{11, 12, 20}) {
+		t.Errorf("Descendants = %v", got)
+	}
+	if got := tab.Name(10); got != "zsh" {
+		t.Errorf("Name = %q", got)
+	}
+	if got := tab.Args(12); !slices.Equal(got, []string{"node", "server.js"}) {
+		t.Errorf("Args = %v", got)
+	}
+	if got := tab.Args(11); !slices.Equal(got, []string{"sleep"}) {
+		t.Errorf("Args fallback = %v", got)
+	}
+}
+
+func TestParsePS(t *testing.T) {
+	out := "    1     0 /sbin/launchd\n  540   1 /Applications/Some App.app/Contents/MacOS/Some App\njunk\n"
+	got := parsePS(out)
+	want := []Entry{
+		{PID: 1, PPID: 0, Name: "/sbin/launchd"},
+		{PID: 540, PPID: 1, Name: "/Applications/Some App.app/Contents/MacOS/Some App"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestParseProcArgs(t *testing.T) {
+	var b []byte
+	b = binary.LittleEndian.AppendUint32(b, 3)
+	b = append(b, "/usr/local/bin/claude\x00\x00\x00\x00claude\x00--model\x00opus\x00HOME=/x\x00"...)
+	got, err := parseProcArgs(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"claude", "--model", "opus"}; !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
+	}
+	if _, err := parseProcArgs([]byte{1}); err == nil {
+		t.Error("expected error on short buffer")
+	}
+}
+
+func TestLoadFindsSelf(t *testing.T) {
+	tab, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(tab.Children(os.Getppid()), os.Getpid()) {
+		t.Error("own process missing from parent's children")
+	}
+	if len(tab.Args(os.Getpid())) == 0 {
+		t.Error("no args for own process")
+	}
+}
