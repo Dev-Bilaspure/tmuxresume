@@ -108,7 +108,8 @@ func (c Capturer) program(p tmux.Pane) (snapshot.Program, string) {
 func (c Capturer) foreground(p tmux.Pane) int {
 	name := c.Procs.Name(p.PID)
 	kids := c.Procs.Children(p.PID)
-	if shell.IsShell(name) && (len(kids) == 0 || p.Command == name) {
+	interactive := !slices.Contains(c.Procs.Args(p.PID), "-c")
+	if shell.IsShell(name) && interactive && (len(kids) == 0 || p.Command == name) {
 		return 0
 	}
 	if len(kids) == 0 {

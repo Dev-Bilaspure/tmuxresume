@@ -21,6 +21,8 @@ func procs() *proc.Table {
 		41: {"caffeinate", "-i", "claude"},
 		42: {"claude", "--resume", sessionID},
 		60: {"htop"},
+		70: {"sh", "-c", "sleep 300"},
+		71: {"sleep", "300"},
 	}
 	return proc.NewTable([]proc.Entry{
 		{PID: 10, PPID: 1, Name: "-zsh"},
@@ -36,6 +38,8 @@ func procs() *proc.Table {
 		{PID: 50, PPID: 1, Name: "zsh"},
 		{PID: 51, PPID: 50, Name: "sleep"},
 		{PID: 60, PPID: 1, Name: "htop"},
+		{PID: 70, PPID: 1, Name: "sh"},
+		{PID: 71, PPID: 70, Name: "sleep"},
 	}, func(pid int) ([]string, error) { return argv[pid], nil })
 }
 
@@ -64,6 +68,7 @@ func TestPrograms(t *testing.T) {
 		{"wrapped claude from argv", pane(3, 0, 40, "caffeinate"), snapshot.Program{Kind: snapshot.Claude, Claude: &snapshot.ClaudeSession{ID: sessionID}}, "/pane"},
 		{"background job at prompt", pane(4, 0, 50, "zsh"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
 		{"pane started with a command", pane(5, 0, 60, "htop"), snapshot.Program{Kind: snapshot.Command, Command: []string{"htop"}}, "/pane"},
+		{"command under a non-exec sh -c", pane(6, 0, 70, "sh"), snapshot.Program{Kind: snapshot.Command, Command: []string{"sleep", "300"}}, "/pane"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
