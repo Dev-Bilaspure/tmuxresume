@@ -1,5 +1,7 @@
 # tmuxresume
 
+![tmuxresume demo: a tmux session with a Claude Code pane is killed and brought back](demo/demo.gif)
+
 Restart your machine and get your tmux sessions back: the windows, the splits,
 the directories, and the Claude Code conversations that were running in them.
 
