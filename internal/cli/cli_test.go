@@ -110,14 +110,15 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	execute := func(args ...string) (string, error) {
+	answer := func(input string, args ...string) (string, error) {
 		var out bytes.Buffer
-		a := &app{in: strings.NewReader(""), out: &out, errOut: &out}
+		a := &app{in: strings.NewReader(input), out: &out, errOut: &out, interactive: input != ""}
 		root := newRoot(a, "test")
 		root.SetArgs(append([]string{"-L", sock}, args...))
 		err := root.Execute()
 		return out.String(), err
 	}
+	execute := func(args ...string) (string, error) { return answer("", args...) }
 	run := func(args ...string) string {
 		t.Helper()
 		out, err := execute(args...)
@@ -169,6 +170,35 @@ func TestEndToEnd(t *testing.T) {
 	if exec.Command("tmux", "-L", sock, "has-session", "-t", "=ghost").Run() == nil {
 		t.Error("dry run created a session")
 	}
+	tmux := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("tmux", append([]string{"-L", sock}, args...)...).Output()
+		if err != nil {
+			t.Fatalf("tmux %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	tmux("kill-session", "-t", "=work")
+	tmux("new-session", "-d", "-s", "work", "-c", work)
+	if out := run("ls"); !strings.Contains(out, "saved (name in use)") {
+		t.Errorf("ls with a new session holding the name:\n%s", out)
+	}
+	if out := run("save"); !strings.Contains(out, "Kept the saved work") {
+		t.Errorf("bare save overwrote the saved session:\n%s", out)
+	}
+	if out := run("resume", "work"); !strings.Contains(out, "is a new session") {
+		t.Errorf("non-interactive resume of a new session:\n%s", out)
+	}
+	if out, err := answer("y\n", "resume", "work", "--detached"); err != nil || !strings.Contains(out, "work is ready") {
+		t.Fatalf("replace: %v\n%s", err, out)
+	}
+	if got := strings.Fields(tmux("list-windows", "-t", "=work", "-F", "#{window_name}")); !slices.Equal(got, []string{"editor", "logs"}) {
+		t.Errorf("replaced session has windows %v", got)
+	}
+	if strings.Contains(tmux("list-sessions", "-F", "#{session_name}"), "replaced") {
+		t.Error("the new session was not closed after replacing it")
+	}
+
 	if out := run("track", "work"); !strings.Contains(out, "Tracking work") {
 		t.Errorf("track:\n%s", out)
 	}

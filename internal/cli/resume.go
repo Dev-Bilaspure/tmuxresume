@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/restore"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
 )
 
@@ -56,21 +57,71 @@ func resumeCmd(a *app) *cobra.Command {
 
 func (a *app) resume(name string, o resumeOptions) error {
 	target := cmp.Or(o.as, name)
-	if o.dryRun {
+	switch {
+	case o.dryRun:
 		return a.rebuild(name, target, o)
-	}
-	if !a.tmux.HasSession(target) {
-		lock, err := a.lockRestore(target)
-		if err != nil {
+	case !a.tmux.HasSession(target):
+		if err := a.lockedRebuild(name, target, o); err != nil {
 			return err
 		}
-		err = a.rebuild(name, target, o)
-		lock.Release()
-		if err != nil {
-			return err
-		}
+	case o.as == "" && o.snapshot == "" && a.wantsReplaced(name):
+		return a.replace(name, o)
 	}
 	return a.attach(target, o.detached)
+}
+
+func (a *app) lockedRebuild(name, target string, o resumeOptions) error {
+	lock, err := a.lockRestore(target)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+	return a.rebuild(name, target, o)
+}
+
+// wantsReplaced reports whether the running session called name is a new one
+// that took the saved session's name, and the user wants the saved one back.
+func (a *app) wantsReplaced(name string) bool {
+	saved, err := a.store.Load(name)
+	live, ok := a.running()[name]
+	if err != nil || !ok || saved.SameOrigin(live.Origin) {
+		return false
+	}
+	if !a.interactive {
+		a.warnf("the running %s is a new session, not the saved one; run `tmuxresume resume %s` in a terminal to replace it", name, shell.Quote(name))
+		return false
+	}
+	return a.confirm(fmt.Sprintf("The running %s is a new session with %s, not the saved one with %s from %s. Replace it?",
+		name, count(live.Windows, "window"), count(len(saved.Windows), "window"), ago(time.Since(saved.SavedAt))))
+}
+
+// replace swaps a running session for the saved one. The running session is
+// renamed aside and closed last, because tmuxresume may be running inside it.
+func (a *app) replace(name string, o resumeOptions) error {
+	aside := name + "-replaced"
+	for i := 2; a.tmux.HasSession(aside); i++ {
+		aside = fmt.Sprintf("%s-replaced-%d", name, i)
+	}
+	hold, err := a.store.LockRestore(aside, time.Second)
+	if err != nil {
+		return err
+	}
+	defer hold.Release()
+	if _, err := a.tmux.Run("rename-session", "-t", "="+name, aside); err != nil {
+		return err
+	}
+	if err := a.lockedRebuild(name, name, o); err != nil {
+		_, _ = a.tmux.Run("rename-session", "-t", "="+aside, name)
+		return err
+	}
+	closeAside := func() { _, _ = a.tmux.Run("kill-session", "-t", "="+aside) }
+	if os.Getenv("TMUX") == "" || o.detached || !a.interactive {
+		closeAside()
+		return a.attach(name, o.detached)
+	}
+	err = a.attach(name, false)
+	closeAside()
+	return err
 }
 
 // lockRestore makes concurrent resumes of one session, such as two terminals

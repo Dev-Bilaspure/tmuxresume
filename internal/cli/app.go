@@ -107,6 +107,13 @@ func (a *app) choose(prompt string, n int) (int, bool) {
 	return i - 1, true
 }
 
+func count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
 func ago(d time.Duration) string {
 	switch {
 	case d < 10*time.Second:
