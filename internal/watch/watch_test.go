@@ -42,8 +42,9 @@ func TestShouldCommit(t *testing.T) {
 }
 
 type memStore struct {
-	snaps map[string]snapshot.Snapshot
-	saves int
+	snaps     map[string]snapshot.Snapshot
+	saves     int
+	restoring map[string]bool
 }
 
 func (m *memStore) Load(name string) (snapshot.Snapshot, error) {
@@ -67,6 +68,8 @@ func (m *memStore) Rename(from, to string) error {
 	}
 	return nil
 }
+
+func (m *memStore) Restoring(name string) bool { return m.restoring[name] }
 
 type fakeTmux struct{ sessions []capture.Session }
 
@@ -106,6 +109,35 @@ func TestShutdownTeardownIsNotSaved(t *testing.T) {
 	}
 	if got := len(st.snaps["dev"].Windows); got != 1 {
 		t.Errorf("settled close not saved: %d windows", got)
+	}
+}
+
+func TestRestoreInProgressIsNotSaved(t *testing.T) {
+	st := &memStore{
+		snaps:     map[string]snapshot.Snapshot{"dev": snap("dev", "a", "b", "c")},
+		restoring: map[string]bool{"dev": true},
+	}
+	tm := &fakeTmux{}
+	w := newWatcher(st, tm)
+	start := time.Now()
+
+	tm.set("$1", snap("dev", "a"))
+	for i := range 30 {
+		_ = w.Tick(start.Add(time.Duration(i) * time.Second))
+	}
+	if st.saves != 0 {
+		t.Fatalf("half-built session saved during restore")
+	}
+
+	st.restoring["dev"] = false
+	done := start.Add(30 * time.Second)
+	_ = w.Tick(done.Add(10 * time.Second))
+	if st.saves != 0 {
+		t.Fatalf("grace period did not restart when the restore finished")
+	}
+	_ = w.Tick(done.Add(20 * time.Second))
+	if got := len(st.snaps["dev"].Windows); got != 1 {
+		t.Errorf("settled state not saved after restore: %d windows", got)
 	}
 }
 

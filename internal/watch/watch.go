@@ -15,6 +15,7 @@ type Store interface {
 	Load(name string) (snapshot.Snapshot, error)
 	Save(s snapshot.Snapshot, keep int) error
 	Rename(from, to string) error
+	Restoring(name string) bool
 }
 
 type Watcher struct {
@@ -79,6 +80,10 @@ func (w *Watcher) Tick(now time.Time) error {
 		s := w.session(name)
 		if s.observed == nil || !s.observed.Equal(c.Snapshot) {
 			s.observed, s.since = &c.Snapshot, now
+		}
+		if w.Store.Restoring(name) {
+			s.since = now
+			continue
 		}
 		if !ShouldCommit(s.committed, c.Snapshot, now.Sub(s.since), w.Grace) {
 			continue
