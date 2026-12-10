@@ -45,6 +45,10 @@ func (a *app) watch() error {
 		return err
 	}
 	defer closeLog()
+	a.out, a.errOut = logWriter{logger}, logWriter{logger}
+	if a.cfg.Restore.OnStart {
+		a.restoreOnStart()
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
@@ -71,6 +75,13 @@ func openLog(path string) (*log.Logger, func(), error) {
 		return nil, nil, fmt.Errorf("open log: %w", err)
 	}
 	return log.New(f, "", log.LstdFlags), func() { f.Close() }, nil
+}
+
+type logWriter struct{ *log.Logger }
+
+func (w logWriter) Write(p []byte) (int, error) {
+	w.Print(string(p))
+	return len(p), nil
 }
 
 type liveConfig struct {

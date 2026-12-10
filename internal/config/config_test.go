@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/BurntSushi/toml"
 )
 
 func TestLoadDefaultsWhenMissing(t *testing.T) {
@@ -101,5 +103,25 @@ func TestSetList(t *testing.T) {
 	}
 	if _, err := SetList("track = [\n  \"a\",\n]\n", "track", nil); err == nil {
 		t.Error("expected error for multi-line array")
+	}
+}
+
+func TestSet(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{"empty file", "", "[restore]\non_start = true\n"},
+		{"no table", "track = [\"dev\"]\n", "track = [\"dev\"]\n\n[restore]\non_start = true\n"},
+		{"table without key", "[restore]\nrun = [\"htop\"]\n", "[restore]\non_start = true\nrun = [\"htop\"]\n"},
+		{"existing key", "[restore]\non_start = false # later\n\n[watch]\ngrace = \"5s\"\n", "[restore]\non_start = true\n\n[watch]\ngrace = \"5s\"\n"},
+		{"key in another table", "[watch]\non_start = 1\n", "[watch]\non_start = 1\n\n[restore]\non_start = true\n"},
+	}
+	for _, tc := range cases {
+		got := Set(tc.in, "restore", "on_start", "true")
+		if got != tc.want {
+			t.Errorf("%s:\ngot  %q\nwant %q", tc.name, got, tc.want)
+		}
+		var cfg Config
+		if _, err := toml.Decode(got, &cfg); err != nil || !cfg.Restore.OnStart {
+			t.Errorf("%s: result doesn't parse as intended: %v", tc.name, err)
+		}
 	}
 }

@@ -141,6 +141,19 @@ func (s Store) prune(name string, keep int) error {
 	return nil
 }
 
+// NewServer records the id of the running tmux server and reports whether it
+// differs from the last one recorded.
+func (s Store) NewServer(id string) bool {
+	path := filepath.Join(s.Dir, "server")
+	if data, err := os.ReadFile(path); err == nil && string(data) == id {
+		return false
+	}
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return false
+	}
+	return os.WriteFile(path, []byte(id), 0o600) == nil
+}
+
 func (s Store) Forget(name string) error {
 	dir := s.sessionDir(name)
 	if _, err := os.Stat(dir); err != nil {

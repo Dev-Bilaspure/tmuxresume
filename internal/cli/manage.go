@@ -115,10 +115,7 @@ func (a *app) setTracking(names []string, track bool) error {
 			return fmt.Errorf("%s: %w", a.cfgPath, err)
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(a.cfgPath), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(a.cfgPath, []byte(content), 0o644); err != nil {
+	if err := a.writeConfig(content); err != nil {
 		return err
 	}
 	desc := strings.Join(trackList, ", ")
@@ -154,4 +151,11 @@ func Tracking(cfg config.Config, names []string, track bool) (trackList, ignore 
 		}
 	}
 	return trackList, ignore
+}
+
+func (a *app) writeConfig(content string) error {
+	if err := os.MkdirAll(filepath.Dir(a.cfgPath), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(a.cfgPath, []byte(content), 0o644)
 }

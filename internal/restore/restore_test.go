@@ -222,6 +222,18 @@ func TestRestoreRefusesUnsafeOrUnknownPrograms(t *testing.T) {
 	}
 }
 
+func TestRestorePacesAgents(t *testing.T) {
+	s := schema()
+	s.Windows[1].Panes[0].Program = s.Windows[0].Panes[0].Program
+	start := time.Now()
+	if err := Restore(&fakeRunner{base: "0"}, s, Options{Agents: claude(t, true), DirExists: exists, Pace: 200 * time.Millisecond}); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) < 200*time.Millisecond {
+		t.Error("second agent was not held back")
+	}
+}
+
 func TestRestoreRejectsEmptySnapshot(t *testing.T) {
 	if err := Restore(&fakeRunner{}, snapshot.Snapshot{Session: "x"}, Options{Agents: claude(t, true)}); err == nil {
 		t.Error("expected error")

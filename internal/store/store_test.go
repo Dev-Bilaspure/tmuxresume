@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -155,5 +156,18 @@ func TestRestoreLock(t *testing.T) {
 	l2.Release()
 	if s.Restoring("dev") {
 		t.Error("lock not released")
+	}
+}
+
+func TestNewServer(t *testing.T) {
+	s := Store{Dir: filepath.Join(t.TempDir(), "default")}
+	if !s.NewServer("100-1") {
+		t.Error("first server not reported as new")
+	}
+	if s.NewServer("100-1") {
+		t.Error("same server reported as new twice")
+	}
+	if !s.NewServer("200-2") {
+		t.Error("restarted server not reported as new")
 	}
 }

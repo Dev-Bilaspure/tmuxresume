@@ -46,6 +46,17 @@ The line has no machine-specific paths, so it is safe to keep in a dotfiles
 repo shared between machines; where tmuxresume isn't installed it does
 nothing. That is the only setup. There is no config file to write.
 
+### Restore on start
+
+`init` also offers to bring your sessions back on their own: after a reboot,
+start tmux the way you always do and every saved session is rebuilt in the
+background. If you started plain `tmux`, you are moved to the session you saved
+most recently and the empty one is closed; if you started `tmux new -s web` and
+`web` is saved, that empty `web` becomes the saved one. A session you have
+already used is never touched. It is off by default, since it starts your
+coding agents without asking; turn it on later with `on_start = true` under
+`[restore]`.
+
 ## Usage
 
 ```
@@ -134,6 +145,7 @@ grace = "15s"     # how long a removal must last before it's saved
 history = 20      # older snapshots kept per session
 
 [restore]
+on_start = false                             # bring sessions back when tmux starts
 run = ["htop", "npm run dev", "tail -f *"]   # commands to start instead of just typing
 ```
 

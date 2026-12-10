@@ -209,3 +209,74 @@ func TestEndToEnd(t *testing.T) {
 		t.Errorf("forget:\n%s", out)
 	}
 }
+
+func TestRestoreOnStart(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	state := t.TempDir()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("SHELL", "/bin/sh")
+
+	sock := fmt.Sprintf("tmuxresume-start-%d", os.Getpid())
+	work, _ := filepath.EvalSymlinks(t.TempDir())
+	tmux := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("tmux", append([]string{"-L", sock, "-f", "/dev/null"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
+	sessions := func() []string { return strings.Fields(tmux("list-sessions", "-F", "#{session_name}")) }
+	start := func() {
+		t.Helper()
+		var out bytes.Buffer
+		a := &app{in: strings.NewReader(""), out: &out, errOut: &out}
+		if err := a.setup(sock, ""); err != nil {
+			t.Fatal(err)
+		}
+		a.cfg.Restore.OnStart = true
+		a.restoreOnStart()
+		t.Log(out.String())
+	}
+
+	tmux("new-session", "-d", "-s", "proj", "-n", "code", "-c", work)
+	tmux("new-window", "-t", "=proj:", "-n", "logs", "-c", work)
+	tmux("new-session", "-d", "-s", "notes", "-c", work)
+	var out bytes.Buffer
+	saver := &app{in: strings.NewReader(""), out: &out, errOut: &out}
+	if err := saver.setup(sock, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := saver.save(nil); err != nil {
+		t.Fatal(err)
+	}
+	tmux("kill-server")
+
+	tmux("new-session", "-d", "-c", work)
+	start()
+	if got := sessions(); !slices.Equal(got, []string{"notes", "proj"}) {
+		t.Errorf("after a plain start: %v", got)
+	}
+
+	tmux("kill-session", "-t", "=notes")
+	start()
+	if got := sessions(); !slices.Equal(got, []string{"proj"}) {
+		t.Errorf("restored twice on one server: %v", got)
+	}
+	tmux("kill-server")
+
+	tmux("new-session", "-d", "-s", "proj", "-c", work)
+	start()
+	if got := sessions(); !slices.Equal(got, []string{"notes", "proj"}) {
+		t.Errorf("after starting as proj: %v", got)
+	}
+	if got := strings.Fields(tmux("list-windows", "-t", "=proj", "-F", "#{window_name}")); !slices.Equal(got, []string{"code", "logs"}) {
+		t.Errorf("empty proj was not swapped for the saved one: %v", got)
+	}
+}

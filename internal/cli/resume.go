@@ -23,6 +23,7 @@ type resumeOptions struct {
 	dryRun   bool
 	as       string
 	snapshot string
+	pace     time.Duration
 }
 
 func resumeCmd(a *app) *cobra.Command {
@@ -95,9 +96,17 @@ func (a *app) wantsReplaced(name string) bool {
 		name, count(live.Windows, "window"), count(len(saved.Windows), "window"), ago(time.Since(saved.SavedAt))))
 }
 
-// replace swaps a running session for the saved one. The running session is
-// renamed aside and closed last, because tmuxresume may be running inside it.
 func (a *app) replace(name string, o resumeOptions) error {
+	if err := a.swapIn(name, o); err != nil {
+		return err
+	}
+	return a.attach(name, o.detached)
+}
+
+// swapIn rebuilds the saved session in place of the running one of the same
+// name. The running one is renamed aside and closed last, because tmuxresume
+// may be running inside it.
+func (a *app) swapIn(name string, o resumeOptions) error {
 	aside := name + "-replaced"
 	for i := 2; a.tmux.HasSession(aside); i++ {
 		aside = fmt.Sprintf("%s-replaced-%d", name, i)
@@ -114,14 +123,8 @@ func (a *app) replace(name string, o resumeOptions) error {
 		_, _ = a.tmux.Run("rename-session", "-t", "="+aside, name)
 		return err
 	}
-	closeAside := func() { _, _ = a.tmux.Run("kill-session", "-t", "="+aside) }
-	if os.Getenv("TMUX") == "" || o.detached || !a.interactive {
-		closeAside()
-		return a.attach(name, o.detached)
-	}
-	err = a.attach(name, false)
-	closeAside()
-	return err
+	a.handOver(aside, name)
+	return nil
 }
 
 // lockRestore makes concurrent resumes of one session, such as two terminals
@@ -162,6 +165,7 @@ func (a *app) rebuild(name, target string, o resumeOptions) error {
 		Name:  target,
 		Runs:  a.cfg.Runs,
 		Warnf: a.warnf,
+		Pace:  o.pace,
 	})
 	if err != nil || o.dryRun {
 		return err
@@ -193,7 +197,7 @@ func (a *app) resumeAll(o resumeOptions) error {
 		if _, ok := running[s.Session]; ok || !a.cfg.Tracks(s.Session) {
 			continue
 		}
-		if err := a.resume(s.Session, resumeOptions{detached: true, dryRun: o.dryRun}); err != nil {
+		if err := a.resume(s.Session, resumeOptions{detached: true, dryRun: o.dryRun, pace: agentPace}); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", s.Session, err))
 			continue
 		}
