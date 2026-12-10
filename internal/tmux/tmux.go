@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var ErrNoServer = errors.New("no tmux server running")
@@ -119,6 +120,28 @@ func (c Client) Sessions() ([]Session, error) {
 		sessions = append(sessions, s)
 	}
 	return sessions, nil
+}
+
+// Server returns when the tmux server started, and an id for this run of it.
+func (c Client) Server() (time.Time, string, error) {
+	out, err := c.Run("display-message", "-p", "#{start_time}"+Sep+"#{pid}")
+	if err != nil {
+		return time.Time{}, "", err
+	}
+	start, pid, _ := strings.Cut(out, Sep)
+	secs, err := strconv.ParseInt(start, 10, 64)
+	if err != nil {
+		return time.Time{}, "", fmt.Errorf("unexpected tmux output %q", out)
+	}
+	return time.Unix(secs, 0), start + "-" + pid, nil
+}
+
+func (c Client) Clients(session string) ([]string, error) {
+	out, err := c.Run("list-clients", "-t", "="+session, "-F", "#{client_name}")
+	if err != nil || out == "" {
+		return nil, err
+	}
+	return strings.Split(out, "\n"), nil
 }
 
 func (c Client) HasSession(name string) bool {
