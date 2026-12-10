@@ -49,10 +49,13 @@ type Program struct {
 	Agent   *AgentSession `json:"agent,omitempty"`
 }
 
+// AgentSession is the conversation an agent had open. New means it hadn't
+// started one yet, so there is nothing to resume.
 type AgentSession struct {
 	Tool  string   `json:"tool"`
 	ID    string   `json:"id,omitempty"`
 	Name  string   `json:"name,omitempty"`
+	New   bool     `json:"new,omitempty"`
 	Flags []string `json:"flags,omitempty"`
 }
 

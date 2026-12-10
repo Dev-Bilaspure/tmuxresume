@@ -99,18 +99,18 @@ func TestFind(t *testing.T) {
 	write(t, filepath.Join(dir, "sessions", "20.json"), `{"pid":20,"sessionId":"`+id+`","cwd":"/work","name":"auth-service"}`)
 	c := LoadClaude(dir)
 
-	s, cwd, ok := c.Find([]Process{{PID: 10, Args: []string{"zsh"}}, {PID: 20, Args: []string{"claude", "--model", "opus"}}})
+	s, cwd, ok := c.Find(Pane{Procs: []Process{{PID: 10, Args: []string{"zsh"}}, {PID: 20, Args: []string{"claude", "--model", "opus"}}}})
 	want := snapshot.AgentSession{Tool: "claude", ID: id, Name: "auth-service", Flags: []string{"--model", "opus"}}
 	if !ok || cwd != "/work" || !reflect.DeepEqual(s, want) {
 		t.Errorf("from session file: %+v %q %v", s, cwd, ok)
 	}
 
-	s, _, ok = c.Find([]Process{{PID: 30, Args: []string{"caffeinate", "-i"}}, {PID: 31, Args: []string{"claude", "-r", id}}})
+	s, _, ok = c.Find(Pane{Procs: []Process{{PID: 30, Args: []string{"caffeinate", "-i"}}, {PID: 31, Args: []string{"claude", "-r", id}}}})
 	if !ok || s.ID != id {
 		t.Errorf("from argv: %+v %v", s, ok)
 	}
 
-	if _, _, ok := c.Find([]Process{{PID: 40, Args: []string{"vim", "claude"}}}); ok {
+	if _, _, ok := c.Find(Pane{Procs: []Process{{PID: 40, Args: []string{"vim", "claude"}}}}); ok {
 		t.Error("found claude in vim")
 	}
 }

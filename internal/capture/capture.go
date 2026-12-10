@@ -83,12 +83,12 @@ func sortSnapshot(s *snapshot.Snapshot) {
 }
 
 func (c Capturer) program(p tmux.Pane) (snapshot.Program, string) {
-	var procs []agent.Process
+	pane := agent.Pane{Cwd: p.Path, Title: p.Title}
 	for _, pid := range append([]int{p.PID}, c.Procs.Descendants(p.PID)...) {
-		procs = append(procs, agent.Process{PID: pid, Args: c.Procs.Args(pid)})
+		pane.Procs = append(pane.Procs, agent.Process{PID: pid, Args: c.Procs.Args(pid)})
 	}
 	for _, a := range c.Agents {
-		if s, cwd, ok := a.Find(procs); ok {
+		if s, cwd, ok := a.Find(pane); ok {
 			return snapshot.Program{Kind: snapshot.Agent, Agent: &s}, cwd
 		}
 	}
