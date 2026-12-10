@@ -62,13 +62,13 @@ func RunningClaude(dir string) (map[int]ClaudeSession, error) {
 
 func (c *Claude) Name() string { return "claude" }
 
-func (c *Claude) Find(procs []Process) (snapshot.AgentSession, string, bool) {
-	for _, p := range procs {
+func (c *Claude) Find(pane Pane) (snapshot.AgentSession, string, bool) {
+	for _, p := range pane.Procs {
 		if s, ok := c.running[p.PID]; ok {
 			return claudeSession(s.ID, s.Name, p.Args), s.Cwd, true
 		}
 	}
-	for _, p := range procs {
+	for _, p := range pane.Procs {
 		if isClaude(p.Args) {
 			return claudeSession(sessionIDFromArgs(p.Args), "", p.Args), "", true
 		}

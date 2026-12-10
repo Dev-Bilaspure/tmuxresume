@@ -9,11 +9,19 @@ type Process struct {
 	Args []string
 }
 
+// Pane is what an agent gets to look at: the processes in a tmux pane,
+// outermost first, and the pane's directory and title.
+type Pane struct {
+	Procs []Process
+	Cwd   string
+	Title string
+}
+
 type Agent interface {
 	Name() string
-	// Find looks through a pane's processes, outermost first, and reports the
-	// session the agent has open there and, if known, the session's directory.
-	Find(procs []Process) (s snapshot.AgentSession, cwd string, ok bool)
+	// Find reports the session the agent has open in a pane and, if known,
+	// the session's directory.
+	Find(p Pane) (s snapshot.AgentSession, cwd string, ok bool)
 	// Resume returns the command that reopens s. If s can't be reopened
 	// exactly, note says what it falls back to.
 	Resume(s snapshot.AgentSession) (args []string, note string)

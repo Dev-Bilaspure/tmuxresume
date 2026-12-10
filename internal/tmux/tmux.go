@@ -165,12 +165,13 @@ type Pane struct {
 	PID          int
 	Path         string
 	Command      string
+	Title        string
 }
 
 var paneFormat = strings.Join([]string{
 	"#{session_id}", "#{session_name}", originFormat, "#{window_index}", "#{window_name}", "#{automatic-rename}",
 	"#{window_layout}", "#{window_active}", "#{window_zoomed_flag}", "#{pane_id}", "#{pane_index}",
-	"#{pane_active}", "#{pane_pid}", "#{pane_current_path}", "#{pane_current_command}",
+	"#{pane_active}", "#{pane_pid}", "#{pane_current_path}", "#{pane_current_command}", "#{pane_title}",
 }, Sep)
 
 func (c Client) Panes() ([]Pane, error) {
@@ -207,6 +208,7 @@ func ParsePanes(out string) ([]Pane, error) {
 			PID:          r.int(),
 			Path:         r.str(),
 			Command:      r.str(),
+			Title:        r.str(),
 		}
 		if r.err != nil {
 			return nil, fmt.Errorf("parse list-panes line %q: %w", line, r.err)
