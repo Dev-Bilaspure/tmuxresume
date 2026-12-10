@@ -109,6 +109,12 @@ holds back anything that removes from it until the change has been stable for
 The previous 20 snapshots of each session are kept as well, in case you need to
 go back further.
 
+A new session can also take a saved session's name, say when `tmux new -s web`
+is muscle memory after a reboot. tmuxresume knows it isn't the session it saved,
+so the saved one stays until the new session outgrows it. `ls` shows it as
+`saved (name in use)`, and `tmuxresume resume web` offers to swap the new
+session for the saved one.
+
 Snapshots are JSON files, readable only by you, in
 `$XDG_STATE_HOME/tmuxresume` (by default `~/.local/state/tmuxresume`), one
 directory per tmux socket.

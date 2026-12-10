@@ -12,6 +12,7 @@ const Version = 2
 type Snapshot struct {
 	Version int       `json:"version"`
 	Session string    `json:"session"`
+	Origin  string    `json:"origin,omitempty"`
 	Host    string    `json:"host,omitempty"`
 	SavedAt time.Time `json:"saved_at"`
 	Windows []Window  `json:"windows"`
@@ -106,6 +107,12 @@ func (s Snapshot) Count(kind Kind) int {
 // changing identity, such as a new agent conversation, is not a loss.
 func (s Snapshot) Loses(next Snapshot) bool {
 	return len(next.Panes()) < len(s.Panes()) || next.programs() < s.programs()
+}
+
+// SameOrigin reports whether a session with the given origin is the one s was
+// saved from, or was rebuilt from it, rather than a new one that took its name.
+func (s Snapshot) SameOrigin(origin string) bool {
+	return s.Origin == "" || s.Origin == origin
 }
 
 func (s Snapshot) programs() int {

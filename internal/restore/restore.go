@@ -66,7 +66,7 @@ func Restore(r Runner, s snapshot.Snapshot, o Options) error {
 	if len(windows) == 0 {
 		return errors.New("snapshot has no windows")
 	}
-	b := builder{r: r, o: o, name: cmp.Or(o.Name, s.Session)}
+	b := builder{r: r, o: o, name: cmp.Or(o.Name, s.Session), origin: s.Origin}
 	if err := b.restore(windows); err != nil {
 		_, _ = r.Run("kill-session", "-t", "="+b.name)
 		return err
@@ -75,9 +75,10 @@ func Restore(r Runner, s snapshot.Snapshot, o Options) error {
 }
 
 type builder struct {
-	r    Runner
-	o    Options
-	name string
+	r      Runner
+	o      Options
+	name   string
+	origin string
 }
 
 func (b *builder) restore(windows []snapshot.Window) error {
@@ -147,6 +148,11 @@ func (b *builder) window(w snapshot.Window, first bool) ([]string, error) {
 	}
 	if first && index != want {
 		if _, err := b.r.Run("move-window", "-s", b.target(index), "-t", b.target(want)); err != nil {
+			return nil, err
+		}
+	}
+	if first && b.origin != "" {
+		if _, err := b.r.Run("set-option", "-t", b.target(""), tmux.OriginOption, b.origin); err != nil {
 			return nil, err
 		}
 	}

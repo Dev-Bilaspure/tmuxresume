@@ -42,8 +42,11 @@ func (a *app) list() error {
 	fmt.Fprintln(tw, "NAME\tWINDOWS\tPANES\tAGENTS\tSAVED\tSTATUS")
 	for _, s := range snaps {
 		status := "saved"
-		if running[s.Session] {
+		if live, ok := running[s.Session]; ok {
 			status = "running"
+			if !s.SameOrigin(live.Origin) {
+				status = "saved (name in use)"
+			}
 		}
 		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%s\t%s\n",
 			s.Session, len(s.Windows), len(s.Panes()), s.Count(snapshot.Agent), ago(time.Since(s.SavedAt)), status)
