@@ -11,7 +11,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Dev-Bilaspure/tmuxresume/internal/claude"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/restore"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
@@ -121,10 +120,9 @@ func (a *app) rebuild(name, target string, o resumeOptions) error {
 		return err
 	}
 	err = restore.Restore(runner, snap, restore.Options{
-		Name:      target,
-		Runs:      a.cfg.Runs,
-		ClaudeHas: func(id string) bool { return claude.TranscriptExists(claude.ConfigDir(), id) },
-		Warnf:     a.warnf,
+		Name:  target,
+		Runs:  a.cfg.Runs,
+		Warnf: a.warnf,
 	})
 	if err != nil || o.dryRun {
 		return err

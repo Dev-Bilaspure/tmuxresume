@@ -12,7 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Dev-Bilaspure/tmuxresume/internal/claude"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/agent"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
 )
 
@@ -184,11 +184,11 @@ func (a *app) doctor() {
 		check(false, "tmux.conf", tildify(conf)+" has an outdated tmuxresume line; run `tmuxresume init` to update it")
 	}
 
-	running, err := claude.Running(claude.ConfigDir())
-	if err != nil {
+	dir := agent.ClaudeConfigDir()
+	if running, err := agent.RunningClaude(dir); err != nil {
 		check(false, "claude", err.Error())
 	} else {
-		check(true, "claude", fmt.Sprintf("%d running sessions found in %s", len(running), tildify(claude.ConfigDir())))
+		check(true, "claude", fmt.Sprintf("%d running sessions found in %s", len(running), tildify(dir)))
 	}
 
 	tracking := "all sessions"

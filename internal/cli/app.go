@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Dev-Bilaspure/tmuxresume/internal/agent"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/capture"
-	"github.com/Dev-Bilaspure/tmuxresume/internal/claude"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/config"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/proc"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
@@ -54,12 +54,8 @@ func (a *app) capture() ([]capture.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	sessions, err := claude.Running(claude.ConfigDir())
-	if err != nil {
-		return nil, err
-	}
 	host, _ := os.Hostname()
-	return capture.Capturer{Procs: procs, Claude: sessions, Host: host, Now: time.Now()}.Sessions(panes), nil
+	return capture.Capturer{Procs: procs, Agents: agent.Load(), Host: host, Now: time.Now()}.Sessions(panes), nil
 }
 
 func (a *app) load(name, id string) (snapshot.Snapshot, error) {

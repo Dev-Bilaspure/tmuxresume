@@ -2,11 +2,12 @@ package snapshot
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"time"
 )
 
-const Version = 1
+const Version = 2
 
 type Snapshot struct {
 	Version int       `json:"version"`
@@ -37,20 +38,39 @@ type Kind string
 
 const (
 	Shell   Kind = "shell"
-	Claude  Kind = "claude"
+	Agent   Kind = "agent"
 	Command Kind = "command"
 )
 
 type Program struct {
-	Kind    Kind           `json:"kind"`
-	Command []string       `json:"command,omitempty"`
-	Claude  *ClaudeSession `json:"claude,omitempty"`
+	Kind    Kind          `json:"kind"`
+	Command []string      `json:"command,omitempty"`
+	Agent   *AgentSession `json:"agent,omitempty"`
 }
 
-type ClaudeSession struct {
+type AgentSession struct {
+	Tool  string   `json:"tool"`
 	ID    string   `json:"id,omitempty"`
 	Name  string   `json:"name,omitempty"`
 	Flags []string `json:"flags,omitempty"`
+}
+
+// UnmarshalJSON also reads format 1, which stored Claude Code as kind "claude".
+func (p *Program) UnmarshalJSON(data []byte) error {
+	type plain Program
+	var v struct {
+		plain
+		Claude *AgentSession `json:"claude"`
+	}
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*p = Program(v.plain)
+	if p.Kind == "claude" {
+		p.Kind, p.Agent = Agent, cmp.Or(v.Claude, &AgentSession{})
+		p.Agent.Tool = "claude"
+	}
+	return nil
 }
 
 func (s Snapshot) Equal(o Snapshot) bool {
@@ -83,7 +103,7 @@ func (s Snapshot) Count(kind Kind) int {
 
 // Loses reports whether next has fewer panes, or fewer panes running a
 // program, than s. Those are the changes a shutdown produces; a program
-// changing identity, such as a new Claude conversation, is not a loss.
+// changing identity, such as a new agent conversation, is not a loss.
 func (s Snapshot) Loses(next Snapshot) bool {
 	return len(next.Panes()) < len(s.Panes()) || next.programs() < s.programs()
 }

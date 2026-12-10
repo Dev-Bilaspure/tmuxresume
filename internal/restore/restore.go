@@ -9,8 +9,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
-	"github.com/Dev-Bilaspure/tmuxresume/internal/claude"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/agent"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
@@ -24,7 +25,7 @@ type Options struct {
 	Name       string
 	Home       string
 	Runs       func(command string) bool
-	ClaudeHas  func(id string) bool
+	Agents     []agent.Agent
 	DirExists  func(path string) bool
 	Warnf      func(format string, args ...any)
 	PromptWait time.Duration
@@ -34,8 +35,8 @@ func (o *Options) fill() {
 	if o.Runs == nil {
 		o.Runs = func(string) bool { return false }
 	}
-	if o.ClaudeHas == nil {
-		o.ClaudeHas = func(string) bool { return true }
+	if o.Agents == nil {
+		o.Agents = agent.Load()
 	}
 	if o.DirExists == nil {
 		o.DirExists = func(p string) bool {
@@ -182,6 +183,10 @@ func (b *builder) launch(pane string, p snapshot.Program) error {
 	if command == "" {
 		return nil
 	}
+	if strings.ContainsFunc(command, unicode.IsControl) {
+		b.o.Warnf("not typing %q: it contains control characters", command)
+		return nil
+	}
 	b.waitForPrompt(pane)
 	if _, err := b.r.Run("send-keys", "-t", pane, "-l", command); err != nil {
 		return err
@@ -206,16 +211,21 @@ func (b *builder) waitForPrompt(pane string) {
 
 func (b *builder) command(p snapshot.Program) (string, bool) {
 	switch p.Kind {
-	case snapshot.Claude:
-		var c snapshot.ClaudeSession
-		if p.Claude != nil {
-			c = *p.Claude
+	case snapshot.Agent:
+		var s snapshot.AgentSession
+		if p.Agent != nil {
+			s = *p.Agent
 		}
-		if c.ID != "" && !b.o.ClaudeHas(c.ID) {
-			b.o.Warnf("Claude session %s has no transcript any more, opening the picker instead", cmp.Or(c.Name, c.ID))
-			c.ID = ""
+		a := agent.Lookup(b.o.Agents, s.Tool)
+		if a == nil {
+			b.o.Warnf("tmuxresume doesn't know how to resume %q, leaving a shell", s.Tool)
+			return "", false
 		}
-		return shell.Join(claude.ResumeArgs(c.ID, c.Flags)), true
+		args, note := a.Resume(s)
+		if note != "" {
+			b.o.Warnf("%s", note)
+		}
+		return shell.Join(args), true
 	case snapshot.Command:
 		command := shell.Join(p.Command)
 		return command, b.o.Runs(command)

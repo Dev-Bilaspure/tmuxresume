@@ -39,14 +39,14 @@ func (a *app) list() error {
 	}
 	running := a.running()
 	tw := tabwriter.NewWriter(a.out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tWINDOWS\tPANES\tCLAUDE\tSAVED\tSTATUS")
+	fmt.Fprintln(tw, "NAME\tWINDOWS\tPANES\tAGENTS\tSAVED\tSTATUS")
 	for _, s := range snaps {
 		status := "saved"
 		if running[s.Session] {
 			status = "running"
 		}
 		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%s\t%s\n",
-			s.Session, len(s.Windows), len(s.Panes()), s.Count(snapshot.Claude), ago(time.Since(s.SavedAt)), status)
+			s.Session, len(s.Windows), len(s.Panes()), s.Count(snapshot.Agent), ago(time.Since(s.SavedAt)), status)
 	}
 	return tw.Flush()
 }
@@ -83,7 +83,7 @@ func printSnapshot(w io.Writer, s snapshot.Snapshot) error {
 		}
 		fmt.Fprintf(w, "%s %d: %s\n", mark, win.Index, win.Name)
 		for _, p := range win.Panes {
-			line := fmt.Sprintf("    %-*s  %s", width, tildify(p.Cwd), p.Program.Kind)
+			line := fmt.Sprintf("    %-*s  %s", width, tildify(p.Cwd), kind(p.Program))
 			if d := describe(p.Program); d != "" {
 				line += "  " + d
 			}
@@ -95,22 +95,29 @@ func printSnapshot(w io.Writer, s snapshot.Snapshot) error {
 	return nil
 }
 
+func kind(p snapshot.Program) string {
+	if p.Kind == snapshot.Agent && p.Agent != nil {
+		return p.Agent.Tool
+	}
+	return string(p.Kind)
+}
+
 func describe(p snapshot.Program) string {
 	switch p.Kind {
-	case snapshot.Claude:
-		if p.Claude == nil || p.Claude.ID == "" {
+	case snapshot.Agent:
+		if p.Agent == nil || p.Agent.ID == "" {
 			return "(unknown session)"
 		}
-		id := p.Claude.ID
+		id := p.Agent.ID
 		if len(id) > 8 {
 			id = id[:8]
 		}
-		parts := []string{cmp.Or(p.Claude.Name, id)}
-		if p.Claude.Name != "" {
+		parts := []string{cmp.Or(p.Agent.Name, id)}
+		if p.Agent.Name != "" {
 			parts = append(parts, "("+id+")")
 		}
-		if len(p.Claude.Flags) > 0 {
-			parts = append(parts, shell.Join(p.Claude.Flags))
+		if len(p.Agent.Flags) > 0 {
+			parts = append(parts, shell.Join(p.Agent.Flags))
 		}
 		return strings.Join(parts, " ")
 	case snapshot.Command:
@@ -135,10 +142,10 @@ func historyCmd(a *app) *cobra.Command {
 				return nil
 			}
 			tw := tabwriter.NewWriter(a.out, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(tw, "SNAPSHOT\tSAVED\tWINDOWS\tPANES\tCLAUDE")
+			fmt.Fprintln(tw, "SNAPSHOT\tSAVED\tWINDOWS\tPANES\tAGENTS")
 			for _, e := range entries {
 				s := e.Snapshot
-				fmt.Fprintf(tw, "%s\t%s\t%d\t%d\t%d\n", e.ID, ago(time.Since(s.SavedAt)), len(s.Windows), len(s.Panes()), s.Count(snapshot.Claude))
+				fmt.Fprintf(tw, "%s\t%s\t%d\t%d\t%d\n", e.ID, ago(time.Since(s.SavedAt)), len(s.Windows), len(s.Panes()), s.Count(snapshot.Agent))
 			}
 			if err := tw.Flush(); err != nil {
 				return err

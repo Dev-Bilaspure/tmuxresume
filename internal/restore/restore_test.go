@@ -3,11 +3,14 @@ package restore
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Dev-Bilaspure/tmuxresume/internal/agent"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
@@ -58,7 +61,7 @@ func schema() snapshot.Snapshot {
 		Session: "schema",
 		Windows: []snapshot.Window{
 			{Index: 1, Name: "auth", Layout: "b25d,200x50,0,0{100x50,0,0,0,99x50,101,0,1}", Panes: []snapshot.Pane{
-				{Index: 0, Cwd: "/work/auth", Program: snapshot.Program{Kind: snapshot.Claude, Claude: &snapshot.ClaudeSession{ID: id, Name: "auth-service", Flags: []string{"--model", "opus"}}}},
+				{Index: 0, Cwd: "/work/auth", Program: snapshot.Program{Kind: snapshot.Agent, Agent: &snapshot.AgentSession{Tool: "claude", ID: id, Name: "auth-service", Flags: []string{"--model", "opus"}}}},
 				{Index: 1, Cwd: "/work/auth", Active: true, Program: snapshot.Program{Kind: snapshot.Shell}},
 			}},
 			{Index: 2, Name: "zsh", AutoRename: true, Active: true, Layout: "abcd,200x50,0,0,2", Panes: []snapshot.Pane{
@@ -70,9 +73,32 @@ func schema() snapshot.Snapshot {
 
 func exists(string) bool { return true }
 
+func claude(t *testing.T, withTranscript bool) []agent.Agent {
+	return []agent.Agent{agent.LoadClaude(claudeDir(t, withTranscript))}
+}
+
+func claudeDir(t *testing.T, withTranscript bool) string {
+	t.Helper()
+	dir := t.TempDir()
+	if withTranscript {
+		write(t, filepath.Join(dir, "projects", "-work-auth", id+".jsonl"), "")
+	}
+	return dir
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRestore(t *testing.T) {
 	r := &fakeRunner{base: "0"}
-	if err := Restore(r, schema(), Options{DirExists: exists}); err != nil {
+	if err := Restore(r, schema(), Options{Agents: claude(t, true), DirExists: exists}); err != nil {
 		t.Fatal(err)
 	}
 	r.has(t,
@@ -99,7 +125,7 @@ func TestRestoreOptions(t *testing.T) {
 		Name:      "copy",
 		Home:      "/home/me",
 		DirExists: func(p string) bool { return p != "/work/api" },
-		ClaudeHas: func(string) bool { return false },
+		Agents:    claude(t, false),
 		Runs:      func(c string) bool { return c == "npm run dev" },
 		Warnf:     func(f string, a ...any) { warnings = append(warnings, fmt.Sprintf(f, a...)) },
 	})
@@ -123,7 +149,7 @@ func TestRestoreOptions(t *testing.T) {
 
 func TestRestoreCleansUpOnFailure(t *testing.T) {
 	r := &fakeRunner{base: "1", failOn: "new-window"}
-	if err := Restore(r, schema(), Options{DirExists: exists}); err == nil {
+	if err := Restore(r, schema(), Options{Agents: claude(t, true), DirExists: exists}); err == nil {
 		t.Fatal("expected error")
 	}
 	if last := r.calls[len(r.calls)-1]; last != "kill-session -t =schema" {
@@ -133,7 +159,7 @@ func TestRestoreCleansUpOnFailure(t *testing.T) {
 
 func TestRestoreWaitsForPrompt(t *testing.T) {
 	r := &promptRunner{fakeRunner: fakeRunner{base: "0"}, blank: 3}
-	if err := Restore(r, schema(), Options{DirExists: exists, PromptWait: time.Second}); err != nil {
+	if err := Restore(r, schema(), Options{Agents: claude(t, true), DirExists: exists, PromptWait: time.Second}); err != nil {
 		t.Fatal(err)
 	}
 	if r.checks < 4 {
@@ -142,7 +168,7 @@ func TestRestoreWaitsForPrompt(t *testing.T) {
 
 	stuck := &promptRunner{fakeRunner: fakeRunner{base: "0"}, blank: 1 << 30}
 	start := time.Now()
-	if err := Restore(stuck, schema(), Options{DirExists: exists, PromptWait: 100 * time.Millisecond}); err != nil {
+	if err := Restore(stuck, schema(), Options{Agents: claude(t, true), DirExists: exists, PromptWait: 100 * time.Millisecond}); err != nil {
 		t.Fatal(err)
 	}
 	if time.Since(start) > time.Second {
@@ -168,8 +194,34 @@ func (p *promptRunner) Run(args ...string) (string, error) {
 	return "2,0", nil
 }
 
+func TestRestoreRefusesUnsafeOrUnknownPrograms(t *testing.T) {
+	s := snapshot.Snapshot{Session: "odd", Windows: []snapshot.Window{{Index: 0, Name: "w", Panes: []snapshot.Pane{
+		{Index: 0, Cwd: "/w", Program: snapshot.Program{Kind: snapshot.Command, Command: []string{"echo", "hi\nrm -rf ~"}}},
+		{Index: 1, Cwd: "/w", Program: snapshot.Program{Kind: snapshot.Agent, Agent: &snapshot.AgentSession{Tool: "someday"}}},
+	}}}}
+	r := &fakeRunner{base: "0"}
+	var warnings []string
+	err := Restore(r, s, Options{
+		Agents:    claude(t, true),
+		DirExists: exists,
+		Runs:      func(string) bool { return true },
+		Warnf:     func(f string, a ...any) { warnings = append(warnings, fmt.Sprintf(f, a...)) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range r.calls {
+		if strings.HasPrefix(c, "send-keys") {
+			t.Errorf("typed into a pane: %s", c)
+		}
+	}
+	if len(warnings) != 2 {
+		t.Errorf("warnings = %q", warnings)
+	}
+}
+
 func TestRestoreRejectsEmptySnapshot(t *testing.T) {
-	if err := Restore(&fakeRunner{}, snapshot.Snapshot{Session: "x"}, Options{}); err == nil {
+	if err := Restore(&fakeRunner{}, snapshot.Snapshot{Session: "x"}, Options{Agents: claude(t, true)}); err == nil {
 		t.Error("expected error")
 	}
 }

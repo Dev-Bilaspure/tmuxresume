@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Dev-Bilaspure/tmuxresume/internal/claude"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/agent"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
@@ -19,7 +19,7 @@ type Processes interface {
 
 type Capturer struct {
 	Procs  Processes
-	Claude map[int]claude.Session
+	Agents []agent.Agent
 	Host   string
 	Now    time.Time
 }
@@ -82,15 +82,13 @@ func sortSnapshot(s *snapshot.Snapshot) {
 }
 
 func (c Capturer) program(p tmux.Pane) (snapshot.Program, string) {
-	pids := append([]int{p.PID}, c.Procs.Descendants(p.PID)...)
-	for _, pid := range pids {
-		if s, ok := c.Claude[pid]; ok {
-			return claudeProgram(s.ID, s.Name, c.Procs.Args(pid)), s.Cwd
-		}
+	var procs []agent.Process
+	for _, pid := range append([]int{p.PID}, c.Procs.Descendants(p.PID)...) {
+		procs = append(procs, agent.Process{PID: pid, Args: c.Procs.Args(pid)})
 	}
-	for _, pid := range pids {
-		if args := c.Procs.Args(pid); claude.IsClaude(args) {
-			return claudeProgram(claude.SessionIDFromArgs(args), "", args), ""
+	for _, a := range c.Agents {
+		if s, cwd, ok := a.Find(procs); ok {
+			return snapshot.Program{Kind: snapshot.Agent, Agent: &s}, cwd
 		}
 	}
 
@@ -121,12 +119,4 @@ func (c Capturer) foreground(p tmux.Pane) int {
 		}
 	}
 	return kids[len(kids)-1]
-}
-
-func claudeProgram(id, name string, args []string) snapshot.Program {
-	return snapshot.Program{Kind: snapshot.Claude, Claude: &snapshot.ClaudeSession{
-		ID:    id,
-		Name:  name,
-		Flags: claude.CarriedFlags(args),
-	}}
 }

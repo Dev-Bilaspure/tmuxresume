@@ -1,6 +1,8 @@
 package snapshot
 
 import (
+	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -12,7 +14,7 @@ func sample() Snapshot {
 		SavedAt: time.Unix(100, 0),
 		Windows: []Window{
 			{Index: 1, Name: "auth", Panes: []Pane{
-				{Index: 0, Cwd: "/work/auth", Program: Program{Kind: Claude, Claude: &ClaudeSession{ID: "a", Name: "auth-service"}}},
+				{Index: 0, Cwd: "/work/auth", Program: Program{Kind: Agent, Agent: &AgentSession{Tool: "claude", ID: "a", Name: "auth-service"}}},
 				{Index: 1, Cwd: "/work/auth", Program: Program{Kind: Shell}},
 			}},
 			{Index: 2, Name: "api", Panes: []Pane{
@@ -36,7 +38,7 @@ func TestEqualIgnoresTimeAndHost(t *testing.T) {
 
 func TestCount(t *testing.T) {
 	s := sample()
-	if s.Count(Claude) != 1 || s.Count(Shell) != 1 || s.Count(Command) != 1 || len(s.Panes()) != 3 {
+	if s.Count(Agent) != 1 || s.Count(Shell) != 1 || s.Count(Command) != 1 || len(s.Panes()) != 3 {
 		t.Error("unexpected counts")
 	}
 }
@@ -69,7 +71,7 @@ func TestLoses(t *testing.T) {
 	}
 
 	cleared := sample()
-	cleared.Windows[0].Panes[0].Program.Claude = &ClaudeSession{ID: "b"}
+	cleared.Windows[0].Panes[0].Program.Agent = &AgentSession{Tool: "claude", ID: "b"}
 	if base.Loses(cleared) {
 		t.Error("claude switching conversation is not a loss")
 	}
@@ -84,5 +86,33 @@ func TestLoses(t *testing.T) {
 	stopped.Windows[1].Panes[0].Program = Program{Kind: Shell}
 	if !base.Loses(stopped) {
 		t.Error("a command exiting is a loss")
+	}
+}
+
+func TestReadsFormat1(t *testing.T) {
+	v1 := `{"version":1,"session":"dev","windows":[{"index":0,"name":"a","layout":"","panes":[
+		{"index":0,"cwd":"/w","program":{"kind":"claude","claude":{"id":"abc","name":"auth","flags":["--verbose"]}}},
+		{"index":1,"cwd":"/w","program":{"kind":"claude"}},
+		{"index":2,"cwd":"/w","program":{"kind":"command","command":["htop"]}}]}]}`
+	var s Snapshot
+	if err := json.Unmarshal([]byte(v1), &s); err != nil {
+		t.Fatal(err)
+	}
+	panes := s.Panes()
+	want := AgentSession{Tool: "claude", ID: "abc", Name: "auth", Flags: []string{"--verbose"}}
+	if panes[0].Program.Kind != Agent || !reflect.DeepEqual(*panes[0].Program.Agent, want) {
+		t.Errorf("claude pane: %+v", panes[0].Program)
+	}
+	if p := panes[1].Program; p.Kind != Agent || p.Agent == nil || p.Agent.Tool != "claude" {
+		t.Errorf("claude pane without a session: %+v", p)
+	}
+	if p := panes[2].Program; p.Kind != Command || p.Agent != nil {
+		t.Errorf("command pane: %+v", p)
+	}
+
+	data, _ := json.Marshal(s)
+	var again Snapshot
+	if err := json.Unmarshal(data, &again); err != nil || !again.Equal(s) {
+		t.Errorf("round trip changed the snapshot: %s", data)
 	}
 }

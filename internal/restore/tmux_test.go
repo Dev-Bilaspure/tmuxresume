@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Dev-Bilaspure/tmuxresume/internal/agent"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/capture"
-	"github.com/Dev-Bilaspure/tmuxresume/internal/claude"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/proc"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
@@ -42,7 +42,7 @@ func dir(t *testing.T) string {
 	return d
 }
 
-func snapshotOf(t *testing.T, c tmux.Client, name string, sessions map[int]claude.Session) snapshot.Snapshot {
+func snapshotOf(t *testing.T, c tmux.Client, name string, agents []agent.Agent) snapshot.Snapshot {
 	t.Helper()
 	panes, err := c.Panes()
 	if err != nil {
@@ -52,7 +52,7 @@ func snapshotOf(t *testing.T, c tmux.Client, name string, sessions map[int]claud
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range (capture.Capturer{Procs: procs, Claude: sessions}).Sessions(panes) {
+	for _, s := range (capture.Capturer{Procs: procs, Agents: agents}).Sessions(panes) {
 		if s.Snapshot.Session == name {
 			return s.Snapshot
 		}
@@ -87,10 +87,12 @@ func TestRoundTrip(t *testing.T) {
 	}
 	run("select-window", "-t", "=src:3")
 
-	sessions := map[int]claude.Session{agentPID: {PID: agentPID, ID: id, Name: "auth-service", Cwd: a}}
-	src := snapshotOf(t, c, "src", sessions)
+	claudes := claudeDir(t, true)
+	write(t, filepath.Join(claudes, "sessions", "s.json"), fmt.Sprintf(`{"pid":%d,"sessionId":%q,"name":"auth-service","cwd":%q}`, agentPID, id, a))
+	agents := []agent.Agent{agent.LoadClaude(claudes)}
+	src := snapshotOf(t, c, "src", agents)
 
-	if err := Restore(c, src, Options{Name: "dst"}); err != nil {
+	if err := Restore(c, src, Options{Name: "dst", Agents: agents}); err != nil {
 		t.Fatal(err)
 	}
 	dst := snapshotOf(t, c, "dst", nil)
@@ -114,9 +116,9 @@ func TestRoundTrip(t *testing.T) {
 	}
 
 	waitFor(t, func() (bool, string) {
-		logs, agent := run("capture-pane", "-p", "-t", "=dst:3"), run("capture-pane", "-p", "-t", "=dst:5")
-		ok := strings.Contains(logs, "sleep 300") && strings.Contains(agent, "claude --resume "+id)
-		return ok, fmt.Sprintf("programs: %+v / %+v\nwindow 3:\n%s\nwindow 5:\n%s", src.Windows[1].Panes[0].Program, src.Windows[2].Panes[0].Program, logs, agent)
+		logs, resumed := run("capture-pane", "-p", "-t", "=dst:3"), run("capture-pane", "-p", "-t", "=dst:5")
+		ok := strings.Contains(logs, "sleep 300") && strings.Contains(resumed, "claude --resume "+id)
+		return ok, fmt.Sprintf("programs: %+v / %+v\nwindow 3:\n%s\nwindow 5:\n%s", src.Windows[1].Panes[0].Program, src.Windows[2].Panes[0].Program, logs, resumed)
 	})
 }
 

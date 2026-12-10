@@ -7,7 +7,7 @@ the directories, and the Claude Code conversations that were running in them.
 
 ```
 $ tmuxresume ls
-NAME    WINDOWS  PANES  CLAUDE  SAVED      STATUS
+NAME    WINDOWS  PANES  AGENTS  SAVED      STATUS
 dev     4        5      2       3h ago     saved
 schema  3        4      2       3h ago     saved
 

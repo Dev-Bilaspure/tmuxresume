@@ -1,11 +1,14 @@
 package capture
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/Dev-Bilaspure/tmuxresume/internal/claude"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/agent"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/proc"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
@@ -50,12 +53,22 @@ func pane(window, index, pid int, command string) tmux.Pane {
 	}
 }
 
-func TestPrograms(t *testing.T) {
-	c := Capturer{
-		Procs:  procs(),
-		Claude: map[int]claude.Session{21: {PID: 21, ID: sessionID, Name: "auth-service", Cwd: "/work/auth"}},
-		Now:    time.Unix(1, 0),
+func claudeWith(t *testing.T, pid int) agent.Agent {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sessions", "s.json")
+	data := fmt.Sprintf(`{"pid":%d,"sessionId":%q,"name":"auth-service","cwd":"/work/auth"}`, pid, sessionID)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
 	}
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return agent.LoadClaude(dir)
+}
+
+func TestPrograms(t *testing.T) {
+	c := Capturer{Procs: procs(), Agents: []agent.Agent{claudeWith(t, 21)}, Now: time.Unix(1, 0)}
 	cases := []struct {
 		name string
 		pane tmux.Pane
@@ -63,9 +76,9 @@ func TestPrograms(t *testing.T) {
 		cwd  string
 	}{
 		{"idle shell", pane(1, 0, 10, "zsh"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
-		{"claude from session file", pane(1, 1, 20, "claude"), snapshot.Program{Kind: snapshot.Claude, Claude: &snapshot.ClaudeSession{ID: sessionID, Name: "auth-service", Flags: []string{"--model", "opus"}}}, "/work/auth"},
+		{"claude from session file", pane(1, 1, 20, "claude"), snapshot.Program{Kind: snapshot.Agent, Agent: &snapshot.AgentSession{Tool: "claude", ID: sessionID, Name: "auth-service", Flags: []string{"--model", "opus"}}}, "/work/auth"},
 		{"command", pane(2, 0, 30, "npm"), snapshot.Program{Kind: snapshot.Command, Command: []string{"npm", "run", "dev"}}, "/pane"},
-		{"wrapped claude from argv", pane(3, 0, 40, "caffeinate"), snapshot.Program{Kind: snapshot.Claude, Claude: &snapshot.ClaudeSession{ID: sessionID}}, "/pane"},
+		{"wrapped claude from argv", pane(3, 0, 40, "caffeinate"), snapshot.Program{Kind: snapshot.Agent, Agent: &snapshot.AgentSession{Tool: "claude", ID: sessionID}}, "/pane"},
 		{"background job at prompt", pane(4, 0, 50, "zsh"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
 		{"pane started with a command", pane(5, 0, 60, "htop"), snapshot.Program{Kind: snapshot.Command, Command: []string{"htop"}}, "/pane"},
 		{"command under a non-exec sh -c", pane(6, 0, 70, "sh"), snapshot.Program{Kind: snapshot.Command, Command: []string{"sleep", "300"}}, "/pane"},
