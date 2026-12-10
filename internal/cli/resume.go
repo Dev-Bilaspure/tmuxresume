@@ -139,7 +139,7 @@ func (a *app) resumeAll(o resumeOptions) error {
 	var errs []error
 	restored := 0
 	for _, s := range snaps {
-		if running[s.Session] || !a.cfg.Tracks(s.Session) {
+		if _, ok := running[s.Session]; ok || !a.cfg.Tracks(s.Session) {
 			continue
 		}
 		if err := a.resume(s.Session, resumeOptions{detached: true, dryRun: o.dryRun}); err != nil {
@@ -181,7 +181,7 @@ func (a *app) pick() error {
 	running := a.running()
 	for i, s := range snaps {
 		status := ""
-		if running[s.Session] {
+		if _, ok := running[s.Session]; ok {
 			status = "  (running)"
 		}
 		fmt.Fprintf(a.out, "%2d) %s%s\n", i+1, s.Session, status)

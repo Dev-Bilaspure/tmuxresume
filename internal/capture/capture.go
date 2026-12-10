@@ -40,6 +40,7 @@ func (c Capturer) Sessions(panes []tmux.Pane) []Session {
 			sessions = append(sessions, Session{ID: p.SessionID, Snapshot: snapshot.Snapshot{
 				Version: snapshot.Version,
 				Session: p.SessionName,
+				Origin:  p.Origin,
 				Host:    c.Host,
 				SavedAt: c.Now,
 			}})

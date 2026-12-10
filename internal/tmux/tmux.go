@@ -2,6 +2,7 @@ package tmux
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -81,12 +82,43 @@ func (c Client) Version() (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-func (c Client) Sessions() ([]string, error) {
-	out, err := c.Run("list-sessions", "-F", "#{session_name}")
+// OriginOption is set on sessions tmuxresume rebuilds, to the origin of the
+// session they were saved from.
+const OriginOption = "@tmuxresume-origin"
+
+// A session's origin identifies it across tmux restarts: when, and as which
+// id, the session it was first saved from was created.
+var originFormat = "#{" + OriginOption + "}" + Sep + "#{session_created}#{session_id}"
+
+func (r *fields) origin() string {
+	saved, created := r.str(), r.str()
+	return cmp.Or(saved, created)
+}
+
+type Session struct {
+	Name    string
+	Origin  string
+	Windows int
+}
+
+func (c Client) Sessions() ([]Session, error) {
+	out, err := c.Run("list-sessions", "-F", strings.Join([]string{"#{session_name}", originFormat, "#{session_windows}"}, Sep))
 	if err != nil || out == "" {
 		return nil, err
 	}
-	return strings.Split(out, "\n"), nil
+	var sessions []Session
+	for _, line := range strings.Split(out, "\n") {
+		r := fields{f: strings.Split(line, Sep)}
+		if len(r.f) != 4 {
+			return nil, fmt.Errorf("unexpected list-sessions line: %q", line)
+		}
+		s := Session{Name: r.str(), Origin: r.origin(), Windows: r.int()}
+		if r.err != nil {
+			return nil, fmt.Errorf("parse list-sessions line %q: %w", line, r.err)
+		}
+		sessions = append(sessions, s)
+	}
+	return sessions, nil
 }
 
 func (c Client) HasSession(name string) bool {
@@ -97,6 +129,7 @@ func (c Client) HasSession(name string) bool {
 type Pane struct {
 	SessionID    string
 	SessionName  string
+	Origin       string
 	WindowIndex  int
 	WindowName   string
 	AutoRename   bool
@@ -112,7 +145,7 @@ type Pane struct {
 }
 
 var paneFormat = strings.Join([]string{
-	"#{session_id}", "#{session_name}", "#{window_index}", "#{window_name}", "#{automatic-rename}",
+	"#{session_id}", "#{session_name}", originFormat, "#{window_index}", "#{window_name}", "#{automatic-rename}",
 	"#{window_layout}", "#{window_active}", "#{window_zoomed_flag}", "#{pane_id}", "#{pane_index}",
 	"#{pane_active}", "#{pane_pid}", "#{pane_current_path}", "#{pane_current_command}",
 }, Sep)
@@ -138,6 +171,7 @@ func ParsePanes(out string) ([]Pane, error) {
 		p := Pane{
 			SessionID:    r.str(),
 			SessionName:  r.str(),
+			Origin:       r.origin(),
 			WindowIndex:  r.int(),
 			WindowName:   r.str(),
 			AutoRename:   r.bool(),

@@ -59,6 +59,7 @@ func (f *fakeRunner) has(t *testing.T, want ...string) {
 func schema() snapshot.Snapshot {
 	return snapshot.Snapshot{
 		Session: "schema",
+		Origin:  "1765000000",
 		Windows: []snapshot.Window{
 			{Index: 1, Name: "auth", Layout: "b25d,200x50,0,0{100x50,0,0,0,99x50,101,0,1}", Panes: []snapshot.Pane{
 				{Index: 0, Cwd: "/work/auth", Program: snapshot.Program{Kind: snapshot.Agent, Agent: &snapshot.AgentSession{Tool: "claude", ID: id, Name: "auth-service", Flags: []string{"--model", "opus"}}}},
@@ -104,6 +105,7 @@ func TestRestore(t *testing.T) {
 	r.has(t,
 		"new-session -d -s schema -x 200 -y 50 -n auth -c /work/auth -P -F '#{window_index}"+tmux.Sep+"#{pane_id}'",
 		"move-window -s =schema:0 -t =schema:1",
+		"set-option -t =schema @tmuxresume-origin 1765000000",
 		"split-window -d -t %0 -c /work/auth -P -F '#{pane_id}'",
 		"select-layout -t %0 'b25d,200x50,0,0{100x50,0,0,0,99x50,101,0,1}'",
 		"send-keys -t %0 -l 'claude --resume "+id+" --model opus'",

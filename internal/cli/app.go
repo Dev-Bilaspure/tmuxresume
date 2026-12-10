@@ -69,11 +69,11 @@ func (a *app) load(name, id string) (snapshot.Snapshot, error) {
 	return snap, err
 }
 
-func (a *app) running() map[string]bool {
-	names, _ := a.tmux.Sessions()
-	running := map[string]bool{}
-	for _, n := range names {
-		running[n] = true
+func (a *app) running() map[string]tmux.Session {
+	sessions, _ := a.tmux.Sessions()
+	running := map[string]tmux.Session{}
+	for _, s := range sessions {
+		running[s.Name] = s
 	}
 	return running
 }

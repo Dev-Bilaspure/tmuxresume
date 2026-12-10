@@ -111,6 +111,9 @@ func TestRoundTrip(t *testing.T) {
 			}
 		}
 	}
+	if src.Origin == "" || dst.Origin != src.Origin {
+		t.Errorf("origin = %q, want %q", dst.Origin, src.Origin)
+	}
 	if geometry(dst.Windows[0].Layout) != geometry(src.Windows[0].Layout) {
 		t.Errorf("layout = %s, want %s", dst.Windows[0].Layout, src.Windows[0].Layout)
 	}

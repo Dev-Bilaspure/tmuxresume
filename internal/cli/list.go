@@ -42,7 +42,7 @@ func (a *app) list() error {
 	fmt.Fprintln(tw, "NAME\tWINDOWS\tPANES\tAGENTS\tSAVED\tSTATUS")
 	for _, s := range snaps {
 		status := "saved"
-		if running[s.Session] {
+		if _, ok := running[s.Session]; ok {
 			status = "running"
 		}
 		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%s\t%s\n",
