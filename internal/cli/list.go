@@ -108,13 +108,15 @@ func kind(p snapshot.Program) string {
 func describe(p snapshot.Program) string {
 	switch p.Kind {
 	case snapshot.Agent:
-		if p.Agent == nil || p.Agent.ID == "" {
+		switch {
+		case p.Agent == nil:
+			return ""
+		case p.Agent.New:
+			return "(new conversation)"
+		case p.Agent.ID == "":
 			return "(unknown session)"
 		}
-		id := p.Agent.ID
-		if len(id) > 8 {
-			id = id[:8]
-		}
+		id := p.Agent.ID[strings.LastIndexByte(p.Agent.ID, '-')+1:]
 		parts := []string{cmp.Or(p.Agent.Name, id)}
 		if p.Agent.Name != "" {
 			parts = append(parts, "("+id+")")
