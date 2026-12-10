@@ -13,6 +13,7 @@ import (
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/claude"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/restore"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
 )
 
@@ -96,12 +97,19 @@ func (a *app) rebuild(name, target string, o resumeOptions) error {
 	if !o.dryRun && a.tmux.HasSession(target) {
 		return nil
 	}
+	var runner restore.Runner = a.tmux
+	if o.dryRun {
+		runner = &restore.DryRun{Out: a.out}
+	}
 	if o.snapshot == "" && !a.saved(name) {
 		switch {
+		case o.orRun != "" && o.dryRun:
+			fmt.Fprintln(a.out, "sh -c", shell.Quote(o.orRun))
+			return nil
 		case o.orRun != "":
 			return execShell(o.orRun)
 		case o.create:
-			if _, err := a.tmux.Run("new-session", "-d", "-s", target); err != nil {
+			if _, err := runner.Run("new-session", "-d", "-s", target); err != nil || o.dryRun {
 				return err
 			}
 			a.startWatcher()
@@ -111,11 +119,6 @@ func (a *app) rebuild(name, target string, o resumeOptions) error {
 	snap, err := a.load(name, o.snapshot)
 	if err != nil {
 		return err
-	}
-
-	var runner restore.Runner = a.tmux
-	if o.dryRun {
-		runner = &restore.DryRun{Out: a.out}
 	}
 	err = restore.Restore(runner, snap, restore.Options{
 		Name:      target,

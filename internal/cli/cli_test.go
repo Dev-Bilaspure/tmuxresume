@@ -163,6 +163,19 @@ func TestEndToEnd(t *testing.T) {
 	if out := run("resume", "missing", "--create", "--detached"); !strings.Contains(out, "missing is ready") {
 		t.Errorf("resume --create:\n%s", out)
 	}
+	if out := run("resume", "ghost", "--create", "--dry-run"); !strings.Contains(out, "tmux new-session -d -s ghost") {
+		t.Errorf("resume --create --dry-run:\n%s", out)
+	}
+	marker := filepath.Join(work, "ran")
+	if out := run("resume", "ghost", "--or-run", "touch "+marker, "--dry-run"); !strings.Contains(out, "sh -c") {
+		t.Errorf("resume --or-run --dry-run:\n%s", out)
+	}
+	if exec.Command("tmux", "-L", sock, "has-session", "-t", "=ghost").Run() == nil {
+		t.Error("dry run created a session")
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("dry run ran the --or-run command")
+	}
 	if out := run("track", "work"); !strings.Contains(out, "Tracking work") {
 		t.Errorf("track:\n%s", out)
 	}
