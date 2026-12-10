@@ -10,7 +10,7 @@ import (
 )
 
 func snap(name string, windows ...string) snapshot.Snapshot {
-	s := snapshot.Snapshot{Version: snapshot.Version, Session: name}
+	s := snapshot.Snapshot{Version: snapshot.Version, Session: name, Origin: "100"}
 	for i, w := range windows {
 		s.Windows = append(s.Windows, snapshot.Window{Index: i, Name: w, Panes: []snapshot.Pane{{Program: snapshot.Program{Kind: snapshot.Shell}}}})
 	}
@@ -20,6 +20,7 @@ func snap(name string, windows ...string) snapshot.Snapshot {
 func TestShouldCommit(t *testing.T) {
 	grace := 15 * time.Second
 	base := snap("dev", "a", "b")
+	legacy := from("", snap("dev", "a", "b"))
 	cases := []struct {
 		name      string
 		committed *snapshot.Snapshot
@@ -33,6 +34,9 @@ func TestShouldCommit(t *testing.T) {
 		{"window renamed", &base, snap("dev", "a", "z"), 0, true},
 		{"window closed, fresh", &base, snap("dev", "a"), 5 * time.Second, false},
 		{"window closed, settled", &base, snap("dev", "a"), grace, true},
+		{"new session, smaller", &base, from("200", snap("dev", "a")), time.Hour, false},
+		{"new session, larger", &base, from("200", snap("dev", "a", "b", "c")), 0, true},
+		{"save from before origins, settled", &legacy, from("200", snap("dev", "a")), grace, true},
 	}
 	for _, tc := range cases {
 		if got := ShouldCommit(tc.committed, tc.observed, tc.stable, grace); got != tc.want {
@@ -187,5 +191,47 @@ func TestRenameMovesRecord(t *testing.T) {
 	}
 	if s, ok := st.snaps["personal"]; !ok || s.Session != "personal" {
 		t.Errorf("renamed record missing: %+v", st.snaps)
+	}
+}
+
+func from(origin string, s snapshot.Snapshot) snapshot.Snapshot {
+	s.Origin = origin
+	return s
+}
+
+func TestNewSessionWithSavedNameKeepsTheSave(t *testing.T) {
+	st := &memStore{snaps: map[string]snapshot.Snapshot{"dev": snap("dev", "a", "b", "c")}}
+	tm := &fakeTmux{}
+	w := newWatcher(st, tm)
+	start := time.Now()
+
+	tm.set("$0", from("200", snap("dev", "a")))
+	for i := range 60 {
+		_ = w.Tick(start.Add(time.Duration(i) * time.Second))
+	}
+	if st.saves != 0 {
+		t.Fatal("a new, smaller session overwrote the saved one")
+	}
+
+	tm.set("$0", from("200", snap("dev", "a", "b", "c", "d")))
+	_ = w.Tick(start.Add(61 * time.Second))
+	if got := st.snaps["dev"]; got.Origin != "200" || len(got.Windows) != 4 {
+		t.Errorf("a new session that outgrew the save was not saved: %+v", got)
+	}
+}
+
+func TestRenamingANewSessionLeavesTheSave(t *testing.T) {
+	st := &memStore{snaps: map[string]snapshot.Snapshot{"dev": snap("dev", "a", "b")}}
+	tm := &fakeTmux{}
+	w := newWatcher(st, tm)
+	now := time.Now()
+
+	tm.set("$0", from("200", snap("dev", "a")))
+	_ = w.Tick(now)
+	tm.set("$0", from("200", snap("dev-old", "a")))
+	_ = w.Tick(now.Add(time.Second))
+
+	if got, ok := st.snaps["dev"]; !ok || len(got.Windows) != 2 {
+		t.Errorf("saved dev moved away with the renamed session: %+v", st.snaps)
 	}
 }

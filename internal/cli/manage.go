@@ -41,6 +41,10 @@ func (a *app) save(names []string) error {
 		if len(names) > 0 && !slices.Contains(names, s.Session) || len(names) == 0 && !a.cfg.Tracks(s.Session) {
 			continue
 		}
+		if saved, err := a.store.Load(s.Session); len(names) == 0 && err == nil && !saved.SameOrigin(s.Origin) && saved.Loses(s) {
+			fmt.Fprintf(a.out, "Kept the saved %s: the running one is a new, smaller session. Name it to save it anyway.\n", s.Session)
+			continue
+		}
 		if err := a.store.Save(s, a.cfg.Watch.History); err != nil {
 			return err
 		}

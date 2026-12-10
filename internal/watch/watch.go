@@ -71,7 +71,7 @@ func (w *Watcher) Tick(now time.Time) error {
 	for _, c := range captured {
 		name := c.Snapshot.Session
 		if old, ok := w.names[c.ID]; ok && old != name {
-			w.rename(old, name)
+			w.rename(old, name, c.Snapshot)
 		}
 		w.names[c.ID] = name
 		if !w.Tracks(name) {
@@ -99,7 +99,8 @@ func (w *Watcher) Tick(now time.Time) error {
 
 // ShouldCommit saves gains immediately but holds back losses until they have
 // been stable for the grace period, so the teardown that happens when the
-// machine shuts down never overwrites a good snapshot.
+// machine shuts down never overwrites a good snapshot. A new session that
+// takes a saved session's name never overwrites it while it is smaller.
 func ShouldCommit(committed *snapshot.Snapshot, observed snapshot.Snapshot, stable, grace time.Duration) bool {
 	switch {
 	case committed == nil:
@@ -107,7 +108,7 @@ func ShouldCommit(committed *snapshot.Snapshot, observed snapshot.Snapshot, stab
 	case committed.Equal(observed):
 		return false
 	case committed.Loses(observed):
-		return stable >= grace
+		return committed.SameOrigin(observed.Origin) && stable >= grace
 	}
 	return true
 }
@@ -126,7 +127,10 @@ func (w *Watcher) session(name string) *session {
 	return s
 }
 
-func (w *Watcher) rename(from, to string) {
+func (w *Watcher) rename(from, to string, observed snapshot.Snapshot) {
+	if s, ok := w.sessions[from]; ok && s.committed != nil && !s.committed.SameOrigin(observed.Origin) {
+		return
+	}
 	if err := w.Store.Rename(from, to); err != nil {
 		w.Logf("rename %s to %s: %v", from, to, err)
 		return
