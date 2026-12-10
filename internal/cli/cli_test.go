@@ -2,12 +2,14 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -108,16 +110,21 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	run := func(args ...string) string {
-		t.Helper()
+	execute := func(args ...string) (string, error) {
 		var out bytes.Buffer
 		a := &app{in: strings.NewReader(""), out: &out, errOut: &out}
 		root := newRoot(a, "test")
 		root.SetArgs(append([]string{"-L", sock}, args...))
-		if err := root.Execute(); err != nil {
-			t.Fatalf("%v: %v\n%s", args, err, out.String())
+		err := root.Execute()
+		return out.String(), err
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := execute(args...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
 		}
-		return out.String()
+		return out
 	}
 
 	if out := run("ls"); !strings.Contains(out, "No saved sessions") {
@@ -138,6 +145,21 @@ func TestEndToEnd(t *testing.T) {
 	if err := exec.Command("tmux", "-L", sock, "has-session", "-t", "=copy").Run(); err != nil {
 		t.Error("restored session is not running")
 	}
+
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range errs {
+		wg.Go(func() { _, errs[i] = execute("resume", "work", "--as", "twin", "--detached") })
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		t.Errorf("concurrent resumes: %v", err)
+	}
+	windows, _ := exec.Command("tmux", "-L", sock, "list-windows", "-t", "=twin", "-F", "#{window_name}").Output()
+	if got := strings.Fields(string(windows)); !slices.Equal(got, []string{"editor", "logs"}) {
+		t.Errorf("concurrent resumes built %v", got)
+	}
+
 	if out := run("resume", "missing", "--create", "--detached"); !strings.Contains(out, "missing is ready") {
 		t.Errorf("resume --create:\n%s", out)
 	}

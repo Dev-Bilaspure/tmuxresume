@@ -7,11 +7,13 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/claude"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/restore"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
 )
 
 type resumeOptions struct {
@@ -58,10 +60,42 @@ func resumeCmd(a *app) *cobra.Command {
 
 func (a *app) resume(name string, o resumeOptions) error {
 	target := cmp.Or(o.as, name)
-	if !o.dryRun && a.tmux.HasSession(target) {
-		return a.attach(target, o.detached)
+	if o.dryRun {
+		return a.rebuild(name, target, o)
 	}
+	if !a.tmux.HasSession(target) {
+		lock, err := a.lockRestore(target)
+		if err != nil {
+			return err
+		}
+		err = a.rebuild(name, target, o)
+		lock.Release()
+		if err != nil {
+			return err
+		}
+	}
+	return a.attach(target, o.detached)
+}
 
+// lockRestore makes concurrent resumes of one session, such as two terminals
+// opening at login, take turns: the second waits and then finds the session
+// running.
+func (a *app) lockRestore(target string) (*store.Lock, error) {
+	lock, err := a.store.LockRestore(target, time.Second)
+	if errors.Is(err, store.ErrLocked) {
+		fmt.Fprintf(a.errOut, "Waiting for another tmuxresume to finish restoring %s...\n", target)
+		lock, err = a.store.LockRestore(target, time.Minute)
+	}
+	if errors.Is(err, store.ErrLocked) {
+		return nil, fmt.Errorf("%s is still being restored by another tmuxresume", target)
+	}
+	return lock, err
+}
+
+func (a *app) rebuild(name, target string, o resumeOptions) error {
+	if !o.dryRun && a.tmux.HasSession(target) {
+		return nil
+	}
 	if o.snapshot == "" && !a.saved(name) {
 		switch {
 		case o.orRun != "":
@@ -71,7 +105,7 @@ func (a *app) resume(name string, o resumeOptions) error {
 				return err
 			}
 			a.startWatcher()
-			return a.attach(target, o.detached)
+			return nil
 		}
 	}
 	snap, err := a.load(name, o.snapshot)
@@ -93,7 +127,7 @@ func (a *app) resume(name string, o resumeOptions) error {
 		return err
 	}
 	a.startWatcher()
-	return a.attach(target, o.detached)
+	return nil
 }
 
 func (a *app) saved(name string) bool {

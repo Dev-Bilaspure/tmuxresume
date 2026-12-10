@@ -127,3 +127,33 @@ func TestLock(t *testing.T) {
 		t.Error("lock not released")
 	}
 }
+
+func TestRestoreLock(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	if s.Restoring("dev") {
+		t.Fatal("nothing is being restored")
+	}
+	l, err := s.LockRestore("dev", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Restoring("dev") || s.Restoring("other") {
+		t.Error("restoring reported for the wrong session")
+	}
+	if _, err := s.LockRestore("dev", 200*time.Millisecond); !errors.Is(err, ErrLocked) {
+		t.Errorf("second restore lock: %v", err)
+	}
+
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		l.Release()
+	}()
+	l2, err := s.LockRestore("dev", 5*time.Second)
+	if err != nil {
+		t.Fatalf("waiting restore did not get the lock: %v", err)
+	}
+	l2.Release()
+	if s.Restoring("dev") {
+		t.Error("lock not released")
+	}
+}
