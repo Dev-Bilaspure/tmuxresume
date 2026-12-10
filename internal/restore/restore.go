@@ -29,6 +29,9 @@ type Options struct {
 	DirExists  func(path string) bool
 	Warnf      func(format string, args ...any)
 	PromptWait time.Duration
+	// Pace spaces out agent launches, so a big restore doesn't start them all
+	// at once.
+	Pace time.Duration
 }
 
 func (o *Options) fill() {
@@ -112,7 +115,14 @@ func (b *builder) restore(windows []snapshot.Window) error {
 			active = w.Index
 		}
 	}
+	agents := 0
 	for _, l := range launches {
+		if l.program.Kind == snapshot.Agent {
+			if agents > 0 {
+				time.Sleep(b.o.Pace)
+			}
+			agents++
+		}
 		if err := b.launch(l.pane, l.program); err != nil {
 			return err
 		}
