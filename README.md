@@ -67,8 +67,6 @@ tmuxresume doctor                 check that everything is wired up
 
 - `--create` starts an empty session if nothing is saved under that name, so
   `tmuxresume resume dev --create` works as a daily entry point.
-- `--or-run <command>` runs your own setup script instead when nothing is saved,
-  for example `tmuxresume resume schema --or-run ~/bin/schema`.
 - `--as <name>` rebuilds under a different name, `-d` skips attaching and
   `--dry-run` prints the tmux commands without running them.
 

@@ -12,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/restore"
-	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
 )
 
@@ -21,7 +20,6 @@ type resumeOptions struct {
 	detached bool
 	create   bool
 	dryRun   bool
-	orRun    string
 	as       string
 	snapshot string
 }
@@ -50,11 +48,9 @@ func resumeCmd(a *app) *cobra.Command {
 	f.BoolVar(&o.all, "all", false, "rebuild every saved session that isn't running, without attaching")
 	f.BoolVarP(&o.detached, "detached", "d", false, "rebuild without attaching")
 	f.BoolVar(&o.create, "create", false, "start an empty session if nothing is saved under that name")
-	f.StringVar(&o.orRun, "or-run", "", "run this shell command if nothing is saved under that name")
 	f.StringVar(&o.as, "as", "", "rebuild under a different session name")
 	f.StringVar(&o.snapshot, "snapshot", "", "rebuild from an older snapshot (see tmuxresume history)")
 	f.BoolVar(&o.dryRun, "dry-run", false, "print the tmux commands instead of running them")
-	cmd.MarkFlagsMutuallyExclusive("create", "or-run")
 	return cmd
 }
 
@@ -100,20 +96,12 @@ func (a *app) rebuild(name, target string, o resumeOptions) error {
 	if o.dryRun {
 		runner = &restore.DryRun{Out: a.out}
 	}
-	if o.snapshot == "" && !a.saved(name) {
-		switch {
-		case o.orRun != "" && o.dryRun:
-			fmt.Fprintln(a.out, "sh -c", shell.Quote(o.orRun))
-			return nil
-		case o.orRun != "":
-			return execShell(o.orRun)
-		case o.create:
-			if _, err := runner.Run("new-session", "-d", "-s", target); err != nil || o.dryRun {
-				return err
-			}
-			a.startWatcher()
-			return nil
+	if o.create && o.snapshot == "" && !a.saved(name) {
+		if _, err := runner.Run("new-session", "-d", "-s", target); err != nil || o.dryRun {
+			return err
 		}
+		a.startWatcher()
+		return nil
 	}
 	snap, err := a.load(name, o.snapshot)
 	if err != nil {
@@ -180,14 +168,6 @@ func (a *app) attach(name string, detached bool) error {
 		return err
 	}
 	return syscall.Exec(bin, append([]string{"tmux"}, a.tmux.Args("attach-session", "-t", "="+name)...), os.Environ())
-}
-
-func execShell(command string) error {
-	sh, err := exec.LookPath("sh")
-	if err != nil {
-		return err
-	}
-	return syscall.Exec(sh, []string{"sh", "-c", command}, os.Environ())
 }
 
 func (a *app) pick() error {
