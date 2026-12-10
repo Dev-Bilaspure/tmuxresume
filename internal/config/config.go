@@ -29,7 +29,8 @@ type Watch struct {
 }
 
 type Restore struct {
-	Run []string `toml:"run"`
+	Run     []string `toml:"run"`
+	OnStart bool     `toml:"on_start"`
 }
 
 func Default() Config {
@@ -119,4 +120,32 @@ func SetList(content, key string, values []string) (string, error) {
 		return line + "\n", nil
 	}
 	return line + "\n" + content, nil
+}
+
+// Set writes `key = value` into [table], replacing an existing assignment or
+// adding the key, and the table if need be, while keeping the rest of the file.
+func Set(content, table, key, value string) string {
+	line := key + " = " + value
+	header := regexp.MustCompile(`^\s*\[\s*` + regexp.QuoteMeta(table) + `\s*\]`)
+	assign := regexp.MustCompile(`^\s*` + regexp.QuoteMeta(key) + `\s*=`)
+	lines := strings.Split(content, "\n")
+	for i, l := range lines {
+		if !header.MatchString(l) {
+			continue
+		}
+		for j := i + 1; j < len(lines) && !tableHeader.MatchString(lines[j]); j++ {
+			if assign.MatchString(lines[j]) {
+				lines[j] = line
+				return strings.Join(lines, "\n")
+			}
+		}
+		return strings.Join(slices.Insert(lines, i+1, line), "\n")
+	}
+	if content != "" && !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+	if content != "" {
+		content += "\n"
+	}
+	return content + "[" + table + "]\n" + line + "\n"
 }
