@@ -29,7 +29,7 @@ func newRoot(a *app, version string) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "tmuxresume",
 		Short:         "Record tmux sessions and bring them back after a restart",
-		Long:          "tmuxresume records your tmux sessions (windows, panes, directories and the Claude Code\nsessions running in them) and rebuilds them after a reboot.",
+		Long:          "tmuxresume records your tmux sessions (windows, panes, directories and the Claude Code\nand Codex conversations running in them) and rebuilds them after a reboot.",
 		Version:       version,
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,

@@ -3,7 +3,8 @@
 ![tmuxresume demo: a tmux session with a Claude Code pane is killed and brought back](demo/demo.gif)
 
 Restart your machine and get your tmux sessions back: the windows, the splits,
-the directories, and the Claude Code conversations that were running in them.
+the directories, and the Claude Code and Codex conversations that were running
+in them.
 
 ```
 $ tmuxresume ls
@@ -17,7 +18,7 @@ $ tmuxresume resume web
 tmux sessions die when the server stops. tmuxresume keeps a running record of
 each session on disk, and `resume` rebuilds it: every window at its original
 index and name, every pane in its original directory and layout, and each
-Claude Code pane reopened on the same conversation with `claude --resume <id>`.
+coding agent reopened on the same conversation it had open.
 
 ## Install
 
@@ -87,6 +88,7 @@ tmuxresume doctor                 check that everything is wired up
 | -------------------------- | ----------------------------- | ---------------------------------------------- |
 | A shell                    | directory                     | a fresh shell in that directory                |
 | Claude Code                | session id, name, key flags   | `claude --resume <id>` in the session's directory |
+| Codex                      | thread id, name, key flags    | `codex resume <id>` in the thread's directory  |
 | Anything else (`npm run dev`, `ssh`, `htop`) | the command line | typed into the pane, not run; press Enter      |
 
 Commands are typed but not executed by default because re-running an
@@ -100,6 +102,20 @@ over to the resumed session: `--model`, `--permission-mode`, `--effort`,
 `--agent`, `--add-dir`, `--settings`, `--mcp-config`,
 `--dangerously-skip-permissions` and `--verbose`.
 
+Codex keeps its conversations in a background process shared by every running
+Codex, so nothing on disk says which pane has which thread. Codex does title
+each pane `<thread name> | <dir>` and lists thread names in
+`~/.codex/session_index.jsonl`, and tmuxresume matches the two up, preferring
+threads in the pane's own directory. When it can't tell, because terminal
+titles are turned off or two threads share a name, the pane opens Codex's
+`codex resume` picker, which lists that directory's threads, rather than
+guessing. A Codex that hadn't started a conversation comes back as plain
+`codex`. Flags carried over: `--model`, `--profile`, `--sandbox`,
+`--ask-for-approval`, `--add-dir`, `--enable`, `--disable`, `--local-provider`,
+`--oss`, `--search`, `--no-alt-screen` and
+`--dangerously-bypass-approvals-and-sandbox`. This was checked against Codex
+0.175 with `test/codex/run.sh`, which runs the real CLI in Docker.
+
 Scrollback, environment variables and the state of running programs are not
 saved.
 
@@ -110,7 +126,8 @@ Every two seconds it lists the panes, looks at the process tree under each one,
 and writes a snapshot when something changed. Claude Code writes a small file
 per running instance under `~/.claude/sessions/`; that is how tmuxresume knows
 which conversation is open in which pane. If that file is missing, it falls
-back to reading `--resume` or `--session-id` from the command line.
+back to reading `--resume` or `--session-id` from the command line. Codex is
+matched by its pane title, as described above.
 
 Shutting a machine down closes programs and windows one by one, and a naive
 recorder would faithfully save that teardown. tmuxresume saves anything that
@@ -157,6 +174,7 @@ without a restart.
 | `TMUXRESUME_HOME`   | where snapshots are stored                |
 | `TMUXRESUME_CONFIG` | path to the config file                   |
 | `CLAUDE_CONFIG_DIR` | where to find Claude Code's data, as for Claude itself |
+| `CODEX_HOME`        | where to find Codex's data, as for Codex itself |
 
 ## Platforms
 
