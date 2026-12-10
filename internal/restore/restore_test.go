@@ -105,7 +105,7 @@ func TestRestore(t *testing.T) {
 	r.has(t,
 		"new-session -d -s schema -x 200 -y 50 -n auth -c /work/auth -P -F '#{window_index}"+tmux.Sep+"#{pane_id}'",
 		"move-window -s =schema:0 -t =schema:1",
-		"set-option -t =schema @tmuxresume-origin 1765000000",
+		"set-option -t =schema: @tmuxresume-origin 1765000000",
 		"split-window -d -t %0 -c /work/auth -P -F '#{pane_id}'",
 		"select-layout -t %0 'b25d,200x50,0,0{100x50,0,0,0,99x50,101,0,1}'",
 		"send-keys -t %0 -l 'claude --resume "+id+" --model opus'",

@@ -152,7 +152,7 @@ func (b *builder) window(w snapshot.Window, first bool) ([]string, error) {
 		}
 	}
 	if first && b.origin != "" {
-		if _, err := b.r.Run("set-option", "-t", "="+b.name, tmux.OriginOption, b.origin); err != nil {
+		if _, err := b.r.Run("set-option", "-t", b.target(""), tmux.OriginOption, b.origin); err != nil {
 			return nil, err
 		}
 	}
