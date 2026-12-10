@@ -9,9 +9,9 @@ the directories, and the Claude Code conversations that were running in them.
 $ tmuxresume ls
 NAME    WINDOWS  PANES  AGENTS  SAVED      STATUS
 dev     4        5      2       3h ago     saved
-schema  3        4      2       3h ago     saved
+web     3        4      2       3h ago     saved
 
-$ tmuxresume resume schema
+$ tmuxresume resume web
 ```
 
 tmux sessions die when the server stops. tmuxresume keeps a running record of
@@ -50,15 +50,15 @@ nothing. That is the only setup. There is no config file to write.
 
 ```
 tmuxresume ls                     list saved sessions
-tmuxresume show schema            what's in a saved session
-tmuxresume resume schema          rebuild it and attach (or just attach if it's running)
+tmuxresume show web               what's in a saved session
+tmuxresume resume web             rebuild it and attach (or just attach if it's running)
 tmuxresume                        pick a session to resume
 tmuxresume resume --all           rebuild every saved session in the background
-tmuxresume history schema         older snapshots, newest first
-tmuxresume resume schema --snapshot 20261209T084758.562Z
+tmuxresume history web            older snapshots, newest first
+tmuxresume resume web --snapshot 20261209T084758.562Z
 tmuxresume save                   save right now instead of waiting for the watcher
 tmuxresume forget scratch         delete a saved session
-tmuxresume track dev schema       record only these sessions
+tmuxresume track dev web          record only these sessions
 tmuxresume untrack scratch        stop recording a session
 tmuxresume doctor                 check that everything is wired up
 ```
@@ -119,7 +119,7 @@ Optional. `~/.config/tmuxresume/config.toml` (or `$XDG_CONFIG_HOME/...`):
 
 ```toml
 # sessions to record; globs work. Default: every session
-track = ["dev", "schema"]
+track = ["dev", "web"]
 ignore = []
 
 [watch]
