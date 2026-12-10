@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/agent"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/config"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
 )
 
@@ -60,6 +61,12 @@ func (a *app) init(file string, yes bool) error {
 	if _, err := exec.LookPath("tmuxresume"); err != nil {
 		a.warnf("tmuxresume is not on your PATH, so tmux won't be able to start it. Put it in a directory on your PATH.")
 	}
+	if !yes && !a.cfg.Restore.OnStart && a.confirm("\nBring your saved sessions back on their own whenever tmux starts?\nTheir coding agents will start without asking.") {
+		if err := a.enableRestoreOnStart(); err != nil {
+			return err
+		}
+		fmt.Fprintf(a.out, "Turned on restore on start in %s.\n", tildify(a.cfgPath))
+	}
 
 	if _, err := a.tmux.Sessions(); errors.Is(err, tmux.ErrNoServer) {
 		fmt.Fprintln(a.out, "Recording starts the next time tmux starts.")
@@ -70,6 +77,14 @@ func (a *app) init(file string, yes bool) error {
 	}
 	fmt.Fprintln(a.out, "Recording the running tmux server. See saved sessions with `tmuxresume ls`.")
 	return nil
+}
+
+func (a *app) enableRestoreOnStart() error {
+	data, err := os.ReadFile(a.cfgPath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return a.writeConfig(config.Set(string(data), "restore", "on_start", "true"))
 }
 
 func initPrompt(file, existing string) string {
@@ -199,6 +214,11 @@ func (a *app) doctor() {
 		tracking += " (no config file, using defaults)"
 	}
 	check(true, "tracking", tracking)
+	if a.cfg.Restore.OnStart {
+		check(true, "restore", "sessions come back when tmux starts")
+	} else {
+		check(true, "restore", "by hand with `tmuxresume resume` (set on_start under [restore] to automate)")
+	}
 	check(true, "state", tildify(a.store.Dir))
 }
 
