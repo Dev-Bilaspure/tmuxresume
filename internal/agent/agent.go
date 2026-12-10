@@ -2,7 +2,11 @@
 // their conversations.
 package agent
 
-import "github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
+import (
+	"regexp"
+
+	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
+)
 
 type Process struct {
 	PID  int
@@ -28,7 +32,7 @@ type Agent interface {
 }
 
 func Load() []Agent {
-	return []Agent{LoadClaude(ClaudeConfigDir())}
+	return []Agent{LoadClaude(ClaudeConfigDir()), &Codex{Dir: CodexHome()}}
 }
 
 func Lookup(agents []Agent, name string) Agent {
@@ -38,4 +42,10 @@ func Lookup(agents []Agent, name string) Agent {
 		}
 	}
 	return nil
+}
+
+var uuid = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+func validID(id string) bool {
+	return uuid.MatchString(id)
 }

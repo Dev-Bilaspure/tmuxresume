@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -99,12 +98,6 @@ func (c *Claude) transcriptExists(id string) bool {
 
 func claudeSession(id, name string, args []string) snapshot.AgentSession {
 	return snapshot.AgentSession{Tool: "claude", ID: id, Name: name, Flags: carriedFlags(args)}
-}
-
-var uuid = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-
-func validID(id string) bool {
-	return uuid.MatchString(id)
 }
 
 func isClaude(args []string) bool {
