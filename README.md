@@ -149,8 +149,9 @@ recorder would faithfully save that teardown. tmuxresume saves anything that
 adds to a session (a new window, a new Claude conversation) straight away, but
 holds back anything that removes from it until the change has been stable for
 15 seconds. A shutdown never gets that far, so the last good snapshot survives.
-The previous 20 snapshots of each session are kept as well, in case you need to
-go back further.
+Older snapshots of each session are kept as well, in case you need to go back
+further: the last 20, plus the last one of each hour for a day and of each day
+for a week, so a busy afternoon doesn't push out yesterday's layout.
 
 A new session can also take a saved session's name, say when `tmux new -s web`
 is muscle memory after a reboot. tmuxresume knows it isn't the session it saved,
@@ -174,7 +175,7 @@ ignore = []
 [watch]
 interval = "2s"   # how often to look
 grace = "15s"     # how long a removal must last before it's saved
-history = 20      # older snapshots kept per session
+history = 20      # recent snapshots kept, besides hourly and daily ones
 
 [restore]
 on_start = false                    # bring sessions back when tmux starts
