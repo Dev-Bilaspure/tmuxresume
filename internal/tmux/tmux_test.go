@@ -33,13 +33,12 @@ func TestParsePanesKeepsRestoredOrigin(t *testing.T) {
 	}
 }
 
-func TestParsePanesRejectsBadLines(t *testing.T) {
-	if _, err := ParsePanes("only" + Sep + "two"); err == nil {
-		t.Error("expected error for short line")
-	}
-	bad := line("1-1", "$0", "s", "", "1", "@0", "x", "w", "1", "l", "1", "0", "1", "%1", "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
-	if _, err := ParsePanes(bad); err == nil {
-		t.Error("expected error for non-numeric index")
+func TestParsePanesSkipsBadLines(t *testing.T) {
+	good := line("1-1", "$0", "s", "", "1", "@0", "0", "w", "1", "l", "1", "0", "1", "%1", "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
+	bad := line("1-1", "$0", "s", "", "1", "@0", "x", "w", "1", "l", "1", "0", "1", "%2", "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
+	panes, err := ParsePanes(strings.Join([]string{"only" + Sep + "two", bad, good, "/tmp/with\ttab"}, "\n"))
+	if err != nil || len(panes) != 1 || panes[0].PaneID != "%1" {
+		t.Errorf("got %+v, %v", panes, err)
 	}
 }
 

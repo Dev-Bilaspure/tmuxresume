@@ -213,6 +213,8 @@ func (c Client) Panes() ([]Pane, error) {
 	return ParsePanes(out)
 }
 
+// ParsePanes skips a line it can't read, such as one for a pane whose
+// directory has a tab or newline in its name, rather than lose every pane.
 func ParsePanes(out string) ([]Pane, error) {
 	var panes []Pane
 	for _, line := range strings.Split(out, "\n") {
@@ -221,7 +223,7 @@ func ParsePanes(out string) ([]Pane, error) {
 		}
 		r := fields{f: strings.Split(line, Sep)}
 		if len(r.f) != strings.Count(paneFormat, Sep)+1 {
-			return nil, fmt.Errorf("unexpected list-panes line: %q", line)
+			continue
 		}
 		p := Pane{
 			Server:       r.str(),
@@ -249,7 +251,7 @@ func ParsePanes(out string) ([]Pane, error) {
 			Alternate:    r.bool(),
 		}
 		if r.err != nil {
-			return nil, fmt.Errorf("parse list-panes line %q: %w", line, r.err)
+			continue
 		}
 		panes = append(panes, p)
 	}
