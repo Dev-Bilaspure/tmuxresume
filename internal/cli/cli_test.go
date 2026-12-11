@@ -4,17 +4,21 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/config"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
 )
 
 func TestTracking(t *testing.T) {
@@ -588,5 +592,158 @@ func TestReopenTwoPanesOfAWindow(t *testing.T) {
 	cells := regexp.MustCompile(`^[0-9a-f]+,|(\d+x\d+,\d+,\d+),\d+|,"I":"%\d+"`)
 	if got := tmux("display-message", "-p", "-t", "=work:0", "#{window_layout}"); cells.ReplaceAllString(got, "$1") != cells.ReplaceAllString(layout, "$1") {
 		t.Errorf("layout %s, was %s", got, layout)
+	}
+}
+
+func TestCompletion(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+	sockets := t.TempDir()
+	t.Setenv("TMUX_TMPDIR", sockets)
+
+	save := func(socket, name string, windows int, at time.Time) {
+		t.Helper()
+		s := snapshot.Snapshot{Version: snapshot.Version, Session: name, SavedAt: at}
+		for i := range windows {
+			s.Windows = append(s.Windows, snapshot.Window{Index: i, Panes: []snapshot.Pane{{Cwd: "/"}}})
+		}
+		s.Windows[0].Panes[0].Program = snapshot.Program{Kind: snapshot.Agent, Agent: &snapshot.AgentSession{Tool: "claude"}}
+		if err := (store.Store{Dir: filepath.Join(state, socket)}).Save(s, 20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	save("default", "dev", 2, now.Add(-3*time.Hour))
+	save("default", "dev", 4, now.Add(-time.Hour))
+	save("default", "web", 1, now.Add(-time.Minute))
+	save("trial", "scratch", 1, now)
+
+	dir := filepath.Join(sockets, "tmux-"+strconv.Itoa(os.Getuid()))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("unix", filepath.Join(dir, "work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+
+	complete := func(args ...string) []string {
+		t.Helper()
+		var out bytes.Buffer
+		a := &app{in: strings.NewReader(""), out: &out, errOut: &out}
+		root := newRoot(a, "test")
+		root.SetOut(&out)
+		root.SetArgs(append([]string{"__complete"}, args...))
+		if err := root.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Split(strings.TrimSpace(out.String()), "\n")
+	}
+	cases := []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"resume", ""}, []string{"dev\t4 windows, 1 agent, saved 1h ago", "web\t1 window, 1 agent, saved 1m ago", ":4"}},
+		{[]string{"resume", "dev", ""}, []string{":4"}},
+		{[]string{"forget", "dev", ""}, []string{"web\t1 window, 1 agent, saved 1m ago", ":4"}},
+		{[]string{"-L", "trial", "show", ""}, []string{"scratch\t1 window, 1 agent, saved just now", ":4"}},
+		{[]string{"ls", ""}, []string{":4"}},
+		{[]string{"reopen", ""}, []string{":4"}},
+		{[]string{"doctor", ""}, []string{":4"}},
+		{[]string{"resume", "--as", ""}, []string{":4"}},
+		{[]string{"-L", ""}, []string{"work\ttmux server", ":4"}},
+		{[]string{"import", ""}, []string{":0"}},
+		{[]string{"init", "--file", ""}, []string{":0"}},
+	}
+	for _, tc := range cases {
+		if got := complete(tc.args...); !slices.Equal(got, tc.want) {
+			t.Errorf("%q:\n got %q\nwant %q", tc.args, got, tc.want)
+		}
+	}
+
+	got := complete("resume", "dev", "--snapshot", "")
+	if len(got) != 2 || !strings.Contains(got[0], "\tsaved 3h ago, 2 windows, 1 agent") || got[1] != ":36" {
+		t.Errorf("snapshots: %q", got)
+	}
+	commands := strings.Join(complete(""), "\n")
+	for _, want := range []string{"resume\tRebuild a saved session", "reopen\tBring back a window or pane you closed", "completion\t"} {
+		if !strings.Contains(commands, want) {
+			t.Errorf("command list lacks %q:\n%s", want, commands)
+		}
+	}
+	for _, hidden := range []string{"watch", "popup", "start-pane"} {
+		if strings.Contains(commands, "\n"+hidden+"\t") {
+			t.Errorf("hidden command %s offered", hidden)
+		}
+	}
+}
+
+func TestCompletionWithTmux(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	state := t.TempDir()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", t.TempDir())
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+	if err := os.WriteFile(filepath.Join(state, "config.toml"), []byte(`ignore = ["scratch"]`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sock := "completion"
+	tmux := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("tmux", append([]string{"-L", sock}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("tmux %v: %v: %s", args, err, out)
+		}
+	}
+	tmux("-f", "/dev/null", "new-session", "-d", "-s", "work")
+	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
+	tmux("new-window", "-t", "=work:")
+	tmux("new-session", "-d", "-s", "scratch")
+	s := snapshot.Snapshot{Version: snapshot.Version, Session: "old", SavedAt: time.Now().Add(-2 * time.Hour), Windows: []snapshot.Window{{Panes: []snapshot.Pane{{Cwd: "/"}}}}}
+	if err := (store.Store{Dir: filepath.Join(state, sock)}).Save(s, 20); err != nil {
+		t.Fatal(err)
+	}
+	s.Session, s.SavedAt = "work", time.Now()
+	if err := (store.Store{Dir: filepath.Join(state, sock)}).Save(s, 20); err != nil {
+		t.Fatal(err)
+	}
+
+	complete := func(args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		a := &app{in: strings.NewReader(""), out: &out, errOut: &out}
+		root := newRoot(a, "test")
+		root.SetOut(&out)
+		root.SetArgs(append([]string{"__complete", "-L", sock}, args...))
+		if err := root.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out.String())
+	}
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"track", ""}, "scratch\t1 window, running, not tracked\nwork\t2 windows, running\n:4"},
+		{[]string{"save", "work", ""}, "scratch\t1 window, running, not tracked\n:4"},
+		{[]string{"untrack", ""}, "old\t1 window, saved 2h ago\nscratch\t1 window, running, not tracked\nwork\t2 windows, running\n:4"},
+		{[]string{"resume", ""}, "old\t1 window, saved 2h ago\nwork\t1 window, saved just now, running\n:4"},
+	}
+	for _, tc := range cases {
+		if got := complete(tc.args...); got != tc.want {
+			t.Errorf("%q:\n got %q\nwant %q", tc.args, got, tc.want)
+		}
+	}
+	var out bytes.Buffer
+	root := newRoot(&app{in: strings.NewReader(""), out: &out, errOut: &out}, "test")
+	root.SetOut(&out)
+	root.SetArgs([]string{"__complete", "-L", ""})
+	if err := root.Execute(); err != nil || !strings.Contains(out.String(), sock+"\ttmux server") {
+		t.Errorf("sockets: %v %q", err, out.String())
 	}
 }

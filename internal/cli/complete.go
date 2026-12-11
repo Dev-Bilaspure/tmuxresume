@@ -1,0 +1,118 @@
+package cli
+
+import (
+	"cmp"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
+)
+
+// A suggestion is a word to offer on Tab, and what it is.
+type suggestion struct {
+	name, about string
+}
+
+// complete offers the suggestions source gives for a command's arguments,
+// leaving out ones already typed. Without many, it offers them only for the
+// first argument.
+func (a *app) complete(source func(a *app) []suggestion, many bool) cobra.CompletionFunc {
+	return func(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		if !many && len(args) > 0 || a.prepare(cmd) != nil {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		var out []cobra.Completion
+		for _, s := range source(a) {
+			if !slices.Contains(args, s.name) {
+				out = append(out, cobra.CompletionWithDesc(s.name, s.about))
+			}
+		}
+		return out, cobra.ShellCompDirectiveNoFileComp
+	}
+}
+
+// prepare sets the app up for the tmux server named on the command line. The
+// usual setup runs before completion has read -L and -S.
+func (a *app) prepare(cmd *cobra.Command) error {
+	return a.setup(cmd.Flag("socket-name").Value.String(), cmd.Flag("socket-path").Value.String())
+}
+
+func savedSessions(a *app) []suggestion {
+	snaps, _ := a.store.List()
+	running := a.running()
+	var out []suggestion
+	for _, s := range snaps {
+		about := contentsOf(s) + ", saved " + ago(time.Since(s.SavedAt))
+		if status(s, running) != "saved" {
+			about += ", " + status(s, running)
+		}
+		out = append(out, suggestion{s.Session, about})
+	}
+	return out
+}
+
+func runningSessions(a *app) []suggestion {
+	sessions, _ := a.tmux.Sessions()
+	var out []suggestion
+	for _, s := range sessions {
+		about := count(s.Windows, "window") + ", running"
+		if !a.cfg.Tracks(s.Name) {
+			about += ", not tracked"
+		}
+		out = append(out, suggestion{s.Name, about})
+	}
+	return out
+}
+
+func anySessions(a *app) []suggestion {
+	out := runningSessions(a)
+	for _, s := range savedSessions(a) {
+		if !slices.ContainsFunc(out, func(o suggestion) bool { return o.name == s.name }) {
+			out = append(out, s)
+		}
+	}
+	slices.SortFunc(out, func(x, y suggestion) int { return strings.Compare(x.name, y.name) })
+	return out
+}
+
+// completeSnapshots offers the older snapshots of the session named before
+// --snapshot, newest first.
+func (a *app) completeSnapshots(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	if len(args) == 0 || a.prepare(cmd) != nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	entries, _ := a.store.History(args[0])
+	var out []cobra.Completion
+	for _, e := range entries {
+		out = append(out, cobra.CompletionWithDesc(e.ID, "saved "+ago(time.Since(e.Snapshot.SavedAt))+", "+contentsOf(e.Snapshot)))
+	}
+	return out, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveKeepOrder
+}
+
+// completeSockets offers the tmux servers running as this user, as tmux -L
+// names them.
+func completeSockets(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	dir := filepath.Join(cmp.Or(os.Getenv("TMUX_TMPDIR"), "/tmp"), "tmux-"+strconv.Itoa(os.Getuid()))
+	files, _ := os.ReadDir(dir)
+	var out []cobra.Completion
+	for _, f := range files {
+		if f.Type()&os.ModeSocket != 0 {
+			out = append(out, cobra.CompletionWithDesc(f.Name(), "tmux server"))
+		}
+	}
+	return out, cobra.ShellCompDirectiveNoFileComp
+}
+
+func contentsOf(s snapshot.Snapshot) string {
+	about := count(len(s.Windows), "window")
+	if n := s.Count(snapshot.Agent); n > 0 {
+		about += ", " + count(n, "agent")
+	}
+	return about
+}

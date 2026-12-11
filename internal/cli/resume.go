@@ -43,7 +43,7 @@ func resumeCmd(a *app) *cobra.Command {
 		Long: "Rebuild a saved session and attach to it. If the session is already running,\n" +
 			"resume just attaches. Without a session name it asks which one to bring back.",
 		Args:              cobra.MaximumNArgs(1),
-		ValidArgsFunction: a.completeSaved,
+		ValidArgsFunction: a.complete(savedSessions, false),
 		RunE: func(_ *cobra.Command, args []string) error {
 			switch {
 			case o.all && len(args) > 0:
@@ -65,6 +65,8 @@ func resumeCmd(a *app) *cobra.Command {
 	f.StringVar(&o.as, "as", "", "rebuild under a different session name")
 	f.StringVar(&o.snapshot, "snapshot", "", "rebuild from an older snapshot (see tmuxresume history)")
 	f.BoolVar(&o.dryRun, "dry-run", false, "print the tmux commands instead of running them")
+	_ = cmd.RegisterFlagCompletionFunc("snapshot", a.completeSnapshots)
+	_ = cmd.RegisterFlagCompletionFunc("as", cobra.NoFileCompletions)
 	for _, flag := range []string{"as", "snapshot", "create"} {
 		cmd.MarkFlagsMutuallyExclusive("all", flag)
 	}
@@ -298,11 +300,7 @@ func sessionPicker(snaps []snapshot.Snapshot, running map[string]tmux.Session) p
 	var b strings.Builder
 	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	for _, s := range snaps {
-		contents := count(len(s.Windows), "window")
-		if n := s.Count(snapshot.Agent); n > 0 {
-			contents += ", " + count(n, "agent")
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", s.Session, contents, ago(time.Since(s.SavedAt)), status(s, running))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", s.Session, contentsOf(s), ago(time.Since(s.SavedAt)), status(s, running))
 	}
 	_ = tw.Flush()
 	rows := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")

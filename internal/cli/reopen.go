@@ -27,7 +27,8 @@ func reopenCmd(a *app) *cobra.Command {
 		Short: "Bring back a window or pane you closed",
 		Long: "Bring back a window or pane closed in a running session, with its layout, its\n" +
 			"directories and the programs and conversations that were running in it.",
-		Args: cobra.NoArgs,
+		Args:              cobra.NoArgs,
+		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(*cobra.Command, []string) error {
 			items, err := a.closed()
 			if err != nil {
