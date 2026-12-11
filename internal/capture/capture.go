@@ -2,6 +2,7 @@ package capture
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/agent"
@@ -117,7 +118,7 @@ func (c Capturer) program(p tmux.Pane) (snapshot.Program, string) {
 // prompt when the program is a nested shell, such as `nix develop`.
 func (c Capturer) foreground(p tmux.Pane) (fg, typed int) {
 	kids := c.Procs.Children(p.PID)
-	if len(kids) == 0 || c.Procs.Name(p.PID) == p.Command && !c.wrapper(p.PID) {
+	if len(kids) == 0 || sameProgram(c.Procs.Name(p.PID), p.Command) && !c.wrapper(p.PID) {
 		return p.PID, p.PID
 	}
 	type step struct{ pid, typed int }
@@ -128,7 +129,7 @@ func (c Capturer) foreground(p tmux.Pane) (fg, typed int) {
 	for len(queue) > 0 {
 		s := queue[0]
 		queue = queue[1:]
-		if c.Procs.Name(s.pid) == p.Command {
+		if sameProgram(c.Procs.Name(s.pid), p.Command) {
 			return s.pid, s.typed
 		}
 		for _, k := range c.Procs.Children(s.pid) {
@@ -137,6 +138,17 @@ func (c Capturer) foreground(p tmux.Pane) (fg, typed int) {
 	}
 	last := kids[len(kids)-1]
 	return last, last
+}
+
+// sameProgram reports whether a process name and tmux's name for a pane's
+// program are the same. Either may be cut short: Linux keeps 15 characters of
+// a process name, and tmux on macOS 16.
+func sameProgram(name, command string) bool {
+	short, long := name, command
+	if len(short) > len(long) {
+		short, long = long, short
+	}
+	return short == long || len(short) >= 15 && strings.HasPrefix(long, short)
 }
 
 func (c Capturer) interactiveShell(pid int) bool {
