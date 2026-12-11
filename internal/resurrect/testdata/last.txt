@@ -1,0 +1,13 @@
+pane	dev	0	0	:	0	ba5def5a16e0	:/home/tester/proj/my\ app	0	vim	:vim notes.txt
+pane	dev	0	0	:	1	ba5def5a16e0	:/home/tester/proj	1	bash	:
+pane	dev	1	0	:-	0	ba5def5a16e0	:/home/tester/proj	1	claude	:claude --resume cf935f03-d89f-4570-a838-07eb766d3df5 --model opus
+pane	dev	2	1	:*Z	0	ba5def5a16e0	:/home/tester/notes	0	bash	:
+pane	dev	2	1	:*Z	1	ba5def5a16e0	:/home/tester/notes	1	bash	:
+pane	ops	0	0	:-	0	ba5def5a16e0	:/home/tester	1	top	:
+pane	ops	1	1	:*	0	ba5def5a16e0	:/home/tester/notes	1	bash	:
+window	dev	0	:code	0	:	033f,160x40,0,0{80x40,0,0,0,79x40,81,0,1}	off
+window	dev	1	:agent	0	:-	abff,160x40,0,0,2	off
+window	dev	2	:bash	1	:*Z	7cf2,160x40,0,0[160x20,0,0,3,160x19,0,21,4]	:
+window	ops	0	:top	0	:-	b263,80x24,0,0,6	off
+window	ops	1	:logs here	1	:*	b264,80x24,0,0,7	off
+state		
