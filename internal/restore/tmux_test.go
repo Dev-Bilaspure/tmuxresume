@@ -89,7 +89,15 @@ func TestRoundTrip(t *testing.T) {
 	run("new-session", "-d", "-s", "src", "-x", "160", "-y", "40", "-n", "code", "-c", a)
 	run("split-window", "-h", "-t", "=src:0", "-c", b)
 	run("new-window", "-t", "=src:3", "-n", "lögs", "-c", logs, "sleep 300")
-	run("new-window", "-t", "=src:5", "-n", "agent", "-c", a, "sleep 301")
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := filepath.Join(dir(t), "claude")
+	if err := os.Symlink(sleep, fake); err != nil {
+		t.Fatal(err)
+	}
+	run("new-window", "-t", "=src:5", "-n", "agent", "-c", a, "exec "+fake+" 301")
 	agentPID, err := strconv.Atoi(run("display-message", "-p", "-t", "=src:5", "#{pane_pid}"))
 	if err != nil {
 		t.Fatal(err)
