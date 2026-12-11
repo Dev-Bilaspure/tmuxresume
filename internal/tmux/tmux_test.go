@@ -11,7 +11,7 @@ import (
 func line(f ...string) string { return strings.Join(f, Sep) }
 
 func TestParsePanes(t *testing.T) {
-	out := line("1765340000-77", "$0", "work space", "", "1765350000", "@2", "1", "editor", "on", "c3a,200x50,0,0,1", "1", "0", "1765350100", "%3", "0", "1", "4242", "/home/me/my repo", "zsh", "claude | repo", "7", "1") + "\n"
+	out := line("1765340000-77", "$0", "work space", "", "1765350000", "@2", "1", "editor", "on", "c3a,200x50,0,0,1", "1", "0", "1765350100", "%3", "0", "1", "4242", "/home/me/my repo", "zsh", "claude | repo", "4", "7", "120", "1") + "\n"
 	panes, err := ParsePanes(out)
 	if err != nil {
 		t.Fatal(err)
@@ -20,26 +20,25 @@ func TestParsePanes(t *testing.T) {
 		t.Fatalf("got %d panes", len(panes))
 	}
 	p := panes[0]
-	if p.Server != "1765340000-77" || p.WindowID != "@2" || p.SessionName != "work space" || p.Origin != "1765350000" || p.WindowIndex != 1 || !p.AutoRename || p.PID != 4242 || p.Path != "/home/me/my repo" || p.Title != "claude | repo" || !p.PaneActive || p.Zoomed || p.Activity != 1765350100 || p.CursorY != 7 || !p.Alternate {
+	if p.Server != "1765340000-77" || p.WindowID != "@2" || p.SessionName != "work space" || p.Origin != "1765350000" || p.WindowIndex != 1 || !p.AutoRename || p.PID != 4242 || p.Path != "/home/me/my repo" || p.Title != "claude | repo" || !p.PaneActive || p.Zoomed || p.Activity != 1765350100 || p.CursorX != 4 || p.CursorY != 7 || p.History != 120 || !p.Alternate {
 		t.Errorf("unexpected pane: %+v", p)
 	}
 }
 
 func TestParsePanesKeepsRestoredOrigin(t *testing.T) {
-	out := line("1-1", "$4", "work", "1765000000", "1765350000", "@0", "0", "zsh", "on", "l", "1", "0", "1", "%9", "0", "1", "77", "/", "zsh", "host", "0", "0")
+	out := line("1-1", "$4", "work", "1765000000", "1765350000", "@0", "0", "zsh", "on", "l", "1", "0", "1", "%9", "0", "1", "77", "/", "zsh", "host", "0", "0", "0", "0")
 	panes, err := ParsePanes(out)
 	if err != nil || panes[0].Origin != "1765000000" {
 		t.Errorf("got %+v, %v", panes, err)
 	}
 }
 
-func TestParsePanesRejectsBadLines(t *testing.T) {
-	if _, err := ParsePanes("only" + Sep + "two"); err == nil {
-		t.Error("expected error for short line")
-	}
-	bad := line("1-1", "$0", "s", "", "1", "@0", "x", "w", "1", "l", "1", "0", "1", "%1", "0", "1", "1", "/", "sh", "", "0", "0")
-	if _, err := ParsePanes(bad); err == nil {
-		t.Error("expected error for non-numeric index")
+func TestParsePanesSkipsBadLines(t *testing.T) {
+	good := line("1-1", "$0", "s", "", "1", "@0", "0", "w", "1", "l", "1", "0", "1", "%1", "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
+	bad := line("1-1", "$0", "s", "", "1", "@0", "x", "w", "1", "l", "1", "0", "1", "%2", "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
+	panes, err := ParsePanes(strings.Join([]string{"only" + Sep + "two", bad, good, "/tmp/with\ttab"}, "\n"))
+	if err != nil || len(panes) != 1 || panes[0].PaneID != "%1" {
+		t.Errorf("got %+v, %v", panes, err)
 	}
 }
 

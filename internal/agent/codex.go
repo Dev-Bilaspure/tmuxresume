@@ -44,12 +44,17 @@ func CodexHome() string {
 
 func (c *Codex) Name() string { return "codex" }
 
-func (c *Codex) Find(pane Pane) (snapshot.AgentSession, string, bool) {
-	i := slices.IndexFunc(pane.Procs, func(p Process) bool { return isCodex(p.Args) })
+func (c *Codex) Runs(args []string) bool {
+	i := codexIndex(args)
 	if i < 0 {
-		return snapshot.AgentSession{}, "", false
+		return false
 	}
-	args := pane.Procs[i].Args
+	w := words(args[i+1:], slices.Concat(codexValueFlags, codexOtherValue))
+	return len(w) == 0 || !slices.Contains(codexOneShot, w[0])
+}
+
+func (c *Codex) Find(pane Pane) (snapshot.AgentSession, string, bool) {
+	args := pane.Procs[0].Args
 	s := snapshot.AgentSession{Tool: "codex", Flags: codexFlags(args)}
 
 	if i := strings.LastIndex(pane.Title, " | "); i >= 0 {
@@ -81,7 +86,8 @@ func (c *Codex) Resume(s snapshot.AgentSession) ([]string, string) {
 
 // match finds the thread a pane's title names. Codex shortens long names in
 // the title, so the title only has to start the same way. Among several
-// matches, threads in the pane's directory win, then the most recent one.
+// matches, an exact one wins, then threads in the pane's directory, then the
+// most recent one.
 func (c *Codex) match(title, cwd string) (codexThread, string, bool) {
 	want := normalize(title)
 	if want == "" {
@@ -90,18 +96,20 @@ func (c *Codex) match(title, cwd string) (codexThread, string, bool) {
 	type candidate struct {
 		thread codexThread
 		cwd    string
+		exact  bool
 	}
 	var found []candidate
 	for _, t := range c.index() {
-		if name := normalize(t.Name); strings.HasPrefix(name, want) || strings.HasPrefix(want, name) {
-			found = append(found, candidate{t, c.cwd(t.ID)})
+		name := normalize(t.Name)
+		if name != "" && (strings.HasPrefix(name, want) || strings.HasPrefix(want, name)) {
+			found = append(found, candidate{t, c.cwd(t.ID), name == want})
 		}
 	}
 	if len(found) == 0 {
 		return codexThread{}, "", false
 	}
 	best := slices.MaxFunc(found, func(a, b candidate) int {
-		return cmp.Or(compareBool(a.cwd == cwd, b.cwd == cwd), a.thread.Updated.Compare(b.thread.Updated))
+		return cmp.Or(compareBool(a.exact, b.exact), compareBool(a.cwd == cwd, b.cwd == cwd), a.thread.Updated.Compare(b.thread.Updated))
 	})
 	return best.thread, best.cwd, true
 }
@@ -200,39 +208,14 @@ var (
 	codexOtherValue = []string{"-c", "--config", "-i", "--image", "-C", "--cd", "--remote", "--remote-auth-token-env", "--env"}
 )
 
-func isCodex(args []string) bool {
-	i := codexIndex(args)
-	if i < 0 {
-		return false
-	}
-	words := codexWords(args[i+1:])
-	return len(words) == 0 || !slices.Contains(codexOneShot, words[0])
-}
-
 func codexIndex(args []string) int {
 	switch {
 	case len(args) > 0 && filepath.Base(args[0]) == "codex":
 		return 0
-	case len(args) > 1 && strings.HasSuffix(args[1], "codex.js") && strings.Contains(args[1], "codex"):
+	case len(args) > 1 && strings.HasSuffix(args[1], "codex.js"):
 		return 1
 	}
 	return -1
-}
-
-// codexWords returns the arguments that aren't flags or flag values.
-func codexWords(args []string) []string {
-	var words []string
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		switch {
-		case !strings.HasPrefix(a, "-"):
-			words = append(words, a)
-		case strings.Contains(a, "="):
-		case slices.Contains(codexValueFlags, a) || slices.Contains(codexOtherValue, a):
-			i++
-		}
-	}
-	return words
 }
 
 func codexIDFromArgs(args []string) string {
@@ -240,33 +223,17 @@ func codexIDFromArgs(args []string) string {
 	if i < 0 {
 		return ""
 	}
-	words := codexWords(args[i+1:])
-	if len(words) >= 2 && words[0] == "resume" && validID(words[1]) {
-		return words[1]
+	w := words(args[i+1:], slices.Concat(codexValueFlags, codexOtherValue))
+	if len(w) >= 2 && w[0] == "resume" && validID(w[1]) {
+		return w[1]
 	}
 	return ""
 }
 
-// codexFlags keeps the flags worth bringing to the resumed session. Like
-// carriedFlags, it also runs on restore.
 func codexFlags(args []string) []string {
 	i := codexIndex(args)
 	if i < 0 {
 		return nil
 	}
-	var kept []string
-	f := args[i+1:]
-	for j := 0; j < len(f); j++ {
-		name, _, hasValue := strings.Cut(f[j], "=")
-		switch {
-		case slices.Contains(codexBoolFlags, name):
-			kept = append(kept, f[j])
-		case slices.Contains(codexValueFlags, name) && hasValue:
-			kept = append(kept, f[j])
-		case slices.Contains(codexValueFlags, name) && j+1 < len(f):
-			kept = append(kept, f[j], f[j+1])
-			j++
-		}
-	}
-	return kept
+	return keepFlags(args[i+1:], codexBoolFlags, codexValueFlags)
 }

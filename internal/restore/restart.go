@@ -15,7 +15,7 @@ type restartable struct {
 	long  []string
 }
 
-var vim = restartable{short: "cSswWleE", long: []string{"--cmd", "--remote", "--headless", "--embed", "--listen"}}
+var vim = restartable{short: "cSswWleEuU", long: []string{"--cmd", "--remote", "--headless", "--embed", "--listen"}}
 
 var restartablePrograms = map[string]restartable{
 	"vi":      vim,
@@ -36,8 +36,9 @@ var restartablePrograms = map[string]restartable{
 }
 
 // Line numbers, searches and less's follow and go-to-end are the only
-// startup commands allowed.
-var safePlus = regexp.MustCompile(`^\+([0-9,]*|/.*|[FG])$`)
+// startup commands allowed. A search can't contain / or |, after which vim
+// would read a command.
+var safePlus = regexp.MustCompile(`^\+([0-9,]*|/[^/|]*|[FG])$`)
 
 // Restartable reports whether the command can be started again on restore
 // without asking.

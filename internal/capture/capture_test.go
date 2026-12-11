@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,6 +37,10 @@ func procs() *proc.Table {
 		110: {"nvim", "notes.md"},
 		111: {"nvim", "--embed", "notes.md"},
 		121: {"bash"},
+		131: {"codex", "-m", "o3"},
+		132: {"claude", "mcp", "serve"},
+		141: {"claude", "-p", "summarize the diff"},
+		150: {"/bin/bash", "./server.sh"},
 		122: {"/opt/bin/typescript-language-server", "--stdio"},
 	}
 	return proc.NewTable([]proc.Entry{
@@ -68,6 +73,12 @@ func procs() *proc.Table {
 		{PID: 120, PPID: 1, Name: "zsh"},
 		{PID: 121, PPID: 120, Name: "bash"},
 		{PID: 122, PPID: 121, Name: "typescript-lang"},
+		{PID: 130, PPID: 1, Name: "zsh"},
+		{PID: 131, PPID: 130, Name: "codex"},
+		{PID: 132, PPID: 131, Name: "claude"},
+		{PID: 140, PPID: 1, Name: "zsh"},
+		{PID: 141, PPID: 140, Name: "claude"},
+		{PID: 150, PPID: 1, Name: "bash"},
 	}, func(pid int) ([]string, error) { return argv[pid], nil })
 }
 
@@ -125,6 +136,7 @@ func TestPrograms(t *testing.T) {
 		{"program under a pane started as sh -c bash", pane(9, 0, 100, "nvim"), command("nvim", "main.go"), "/pane"},
 		{"idle pane started as sh -c bash", pane(9, 0, 100, "bash"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
 		{"pane started with a program that has children", pane(10, 0, 110, "nvim"), command("nvim", "notes.md"), "/pane"},
+		{"pane started with a shell script", pane(12, 0, 150, "bash"), command("/bin/bash", "./server.sh"), "/pane"},
 		{"long name cut short by Linux", pane(11, 0, 120, "typescript-language-server"), command("/opt/bin/typescript-language-server", "--stdio"), "/pane"},
 	}
 	for _, tc := range cases {
@@ -186,6 +198,30 @@ func TestSameProgram(t *testing.T) {
 	for _, tc := range cases {
 		if got := sameProgram(tc.name, tc.command); got != tc.want {
 			t.Errorf("sameProgram(%q, %q) = %v", tc.name, tc.command, got)
+		}
+	}
+}
+
+func TestOutermostAgentWins(t *testing.T) {
+	agents := []agent.Agent{claudeWith(t, 10), &agent.Codex{Dir: t.TempDir()}}
+	c := Capturer{Procs: procs(), Agents: agents}
+	cases := []struct {
+		name string
+		pane tmux.Pane
+		want string
+	}{
+		{"codex running claude as a tool", pane(1, 0, 130, "codex"), "agent codex"},
+		{"a one-off claude -p at the prompt", pane(1, 0, 140, "claude"), "command claude -p summarize the diff"},
+		{"a session file left behind for a pid now used by a shell", pane(1, 0, 10, "zsh"), "shell "},
+	}
+	for _, tc := range cases {
+		p := c.Sessions([]tmux.Pane{tc.pane})[0].Snapshot.Windows[0].Panes[0].Program
+		got := string(p.Kind) + " " + strings.Join(p.Command, " ")
+		if p.Agent != nil {
+			got += p.Agent.Tool
+		}
+		if got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }

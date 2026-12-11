@@ -88,13 +88,18 @@ func sortSnapshot(s *snapshot.Snapshot) {
 }
 
 func (c Capturer) program(p tmux.Pane) (snapshot.Program, string) {
-	pane := agent.Pane{Cwd: p.Path, Title: p.Title}
+	var procs []agent.Process
 	for _, pid := range append([]int{p.PID}, c.Procs.Descendants(p.PID)...) {
-		pane.Procs = append(pane.Procs, agent.Process{PID: pid, Args: c.Procs.Args(pid)})
+		procs = append(procs, agent.Process{PID: pid, Args: c.Procs.Args(pid)})
 	}
-	for _, a := range c.Agents {
-		if s, cwd, ok := a.Find(pane); ok {
-			return snapshot.Program{Kind: snapshot.Agent, Agent: &s}, cwd
+	for i, proc := range procs {
+		for _, a := range c.Agents {
+			if !a.Runs(proc.Args) {
+				continue
+			}
+			if s, cwd, ok := a.Find(agent.Pane{Procs: procs[i:], Cwd: p.Path, Title: p.Title}); ok {
+				return snapshot.Program{Kind: snapshot.Agent, Agent: &s}, cwd
+			}
 		}
 	}
 
@@ -126,9 +131,14 @@ func (c Capturer) foreground(p tmux.Pane) (fg, typed int) {
 	for _, k := range kids {
 		queue = append(queue, step{k, k})
 	}
+	seen := map[int]bool{p.PID: true}
 	for len(queue) > 0 {
 		s := queue[0]
 		queue = queue[1:]
+		if seen[s.pid] {
+			continue
+		}
+		seen[s.pid] = true
 		if sameProgram(c.Procs.Name(s.pid), p.Command) {
 			return s.pid, s.typed
 		}
@@ -152,7 +162,7 @@ func sameProgram(name, command string) bool {
 }
 
 func (c Capturer) interactiveShell(pid int) bool {
-	return shell.IsShell(c.Procs.Name(pid)) && !c.wrapper(pid)
+	return shell.IsShell(c.Procs.Name(pid)) && !shell.RunsScript(c.Procs.Args(pid))
 }
 
 // wrapper reports whether pid is a shell running a command, as tmux starts

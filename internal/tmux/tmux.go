@@ -192,7 +192,9 @@ type Pane struct {
 	Path         string
 	Command      string
 	Title        string
+	CursorX      int
 	CursorY      int
+	History      int
 	Alternate    bool
 }
 
@@ -200,7 +202,7 @@ var paneFormat = strings.Join([]string{
 	"#{start_time}-#{pid}", "#{session_id}", "#{session_name}", originFormat, "#{window_id}", "#{window_index}", "#{window_name}", "#{automatic-rename}",
 	"#{window_layout}", "#{window_active}", "#{window_zoomed_flag}", "#{window_activity}", "#{pane_id}", "#{pane_index}",
 	"#{pane_active}", "#{pane_pid}", "#{pane_current_path}", "#{pane_current_command}", "#{pane_title}",
-	"#{cursor_y}", "#{alternate_on}",
+	"#{cursor_x}", "#{cursor_y}", "#{history_size}", "#{alternate_on}",
 }, Sep)
 
 func (c Client) Panes() ([]Pane, error) {
@@ -211,6 +213,8 @@ func (c Client) Panes() ([]Pane, error) {
 	return ParsePanes(out)
 }
 
+// ParsePanes skips a line it can't read, such as one for a pane whose
+// directory has a tab or newline in its name, rather than lose every pane.
 func ParsePanes(out string) ([]Pane, error) {
 	var panes []Pane
 	for _, line := range strings.Split(out, "\n") {
@@ -219,7 +223,7 @@ func ParsePanes(out string) ([]Pane, error) {
 		}
 		r := fields{f: strings.Split(line, Sep)}
 		if len(r.f) != strings.Count(paneFormat, Sep)+1 {
-			return nil, fmt.Errorf("unexpected list-panes line: %q", line)
+			continue
 		}
 		p := Pane{
 			Server:       r.str(),
@@ -241,11 +245,13 @@ func ParsePanes(out string) ([]Pane, error) {
 			Path:         r.str(),
 			Command:      r.str(),
 			Title:        r.str(),
+			CursorX:      r.int(),
 			CursorY:      r.int(),
+			History:      r.int(),
 			Alternate:    r.bool(),
 		}
 		if r.err != nil {
-			return nil, fmt.Errorf("parse list-panes line %q: %w", line, r.err)
+			continue
 		}
 		panes = append(panes, p)
 	}

@@ -20,6 +20,17 @@ import (
 	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
 )
 
+const fakeClaude = "TMUXRESUME_FAKE_CLAUDE"
+
+// TestMain lets the test binary stand in for a running Claude Code.
+func TestMain(m *testing.M) {
+	if os.Getenv(fakeClaude) != "" {
+		time.Sleep(time.Hour)
+		return
+	}
+	os.Exit(m.Run())
+}
+
 func startServer(t *testing.T) tmux.Client {
 	t.Helper()
 	if _, err := exec.LookPath("tmux"); err != nil {
@@ -89,7 +100,15 @@ func TestRoundTrip(t *testing.T) {
 	run("new-session", "-d", "-s", "src", "-x", "160", "-y", "40", "-n", "code", "-c", a)
 	run("split-window", "-h", "-t", "=src:0", "-c", b)
 	run("new-window", "-t", "=src:3", "-n", "lögs", "-c", logs, "sleep 300")
-	run("new-window", "-t", "=src:5", "-n", "agent", "-c", a, "sleep 301")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := filepath.Join(dir(t), "claude")
+	if err := os.Symlink(self, fake); err != nil {
+		t.Fatal(err)
+	}
+	run("new-window", "-t", "=src:5", "-n", "agent", "-c", a, "exec env "+fakeClaude+"=1 "+fake+" --model opus")
 	agentPID, err := strconv.Atoi(run("display-message", "-p", "-t", "=src:5", "#{pane_pid}"))
 	if err != nil {
 		t.Fatal(err)

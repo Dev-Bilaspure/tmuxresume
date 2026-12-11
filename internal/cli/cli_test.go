@@ -36,7 +36,7 @@ func TestTracking(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := config.Config{Track: tc.track, Ignore: tc.ignore}
-			track, ignore := Tracking(cfg, tc.names, tc.add)
+			track, ignore := tracking(cfg, tc.names, tc.add)
 			if !same(track, tc.wantTrack) || !same(ignore, tc.wantIgnore) {
 				t.Errorf("got track=%q ignore=%q", track, ignore)
 			}
@@ -146,6 +146,17 @@ func TestEndToEnd(t *testing.T) {
 	}
 	if err := exec.Command("tmux", "-L", sock, "has-session", "-t", "=copy").Run(); err != nil {
 		t.Error("restored session is not running")
+	}
+	for _, args := range [][]string{
+		{"resume", "work", "--as", "copy"},
+		{"resume", "work", "--snapshot", "20261209T084758.562Z"},
+		{"resume", "--all", "work"},
+		{"resume", "--all", "--as", "x"},
+		{"resume", "work", "--as", "a.b"},
+	} {
+		if out, err := execute(args...); err == nil {
+			t.Errorf("%v should fail:\n%s", args, out)
+		}
 	}
 
 	var wg sync.WaitGroup
@@ -494,5 +505,88 @@ func TestConfirmReadsOneAnswerAtATime(t *testing.T) {
 	}
 	if !slices.Equal(got, []bool{true, false, true, false}) {
 		t.Errorf("answers %v", got)
+	}
+}
+
+func TestWriteFileKeepsSymlinksAndMode(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "dotfiles", "tmux.conf")
+	if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(real, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, ".tmux.conf")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(link, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink(link); err != nil || target != real {
+		t.Errorf("link now points to %q (%v)", target, err)
+	}
+	data, _ := os.ReadFile(real)
+	info, _ := os.Stat(real)
+	if string(data) != "new" || info.Mode().Perm() != 0o600 {
+		t.Errorf("file holds %q with mode %v", data, info.Mode().Perm())
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(real)); len(entries) != 1 {
+		t.Errorf("left files behind: %v", entries)
+	}
+}
+
+func TestReopenTwoPanesOfAWindow(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	state := t.TempDir()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+	sock := fmt.Sprintf("tmuxresume-panes-%d", os.Getpid())
+	dirs := []string{t.TempDir(), t.TempDir(), t.TempDir()}
+	for i := range dirs {
+		dirs[i], _ = filepath.EvalSymlinks(dirs[i])
+	}
+	tmux := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("tmux", append([]string{"-L", sock}, args...)...)
+		cmd.Env = append(os.Environ(), "SHELL=/bin/sh")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	tmux("-f", "/dev/null", "new-session", "-d", "-s", "work", "-x", "160", "-y", "40", "-c", dirs[0])
+	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
+	tmux("split-window", "-h", "-t", "=work:0", "-c", dirs[1])
+	tmux("split-window", "-v", "-t", "=work:0.1", "-c", dirs[2])
+	layout := tmux("display-message", "-p", "-t", "=work:0", "#{window_layout}")
+	answer := func(input string, args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		a := &app{in: strings.NewReader(input), out: &out, errOut: &out, interactive: input != ""}
+		root := newRoot(a, "test")
+		root.SetArgs(append([]string{"-L", sock}, args...))
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out.String())
+		}
+		return out.String()
+	}
+	answer("", "save")
+	tmux("kill-pane", "-t", "=work:0.2")
+	tmux("kill-pane", "-t", "=work:0.1")
+	answer("", "save")
+	answer("\r", "reopen")
+	answer("\r", "reopen")
+	if got := tmux("list-panes", "-t", "=work:0", "-F", "#{pane_current_path}"); got != strings.Join(dirs, "\n") {
+		t.Errorf("panes came back as\n%s\nwant\n%s", got, strings.Join(dirs, "\n"))
+	}
+	cells := regexp.MustCompile(`^[0-9a-f]+,|(\d+x\d+,\d+,\d+),\d+|,"I":"%\d+"`)
+	if got := tmux("display-message", "-p", "-t", "=work:0", "#{window_layout}"); cells.ReplaceAllString(got, "$1") != cells.ReplaceAllString(layout, "$1") {
+		t.Errorf("layout %s, was %s", got, layout)
 	}
 }

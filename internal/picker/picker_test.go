@@ -134,3 +134,18 @@ func TestScrollShowsHeadings(t *testing.T) {
 		t.Errorf("scrolled to %d going back up", top)
 	}
 }
+
+func TestWideCharacters(t *testing.T) {
+	p := Picker{Prompt: "Pick", Rows: []string{"仕事  2 windows", "web  1 window"}, Width: 14}
+	for _, l := range p.lines(0, 0) {
+		if n := width(ansi.ReplaceAllString(l, "")); n > 13 {
+			t.Errorf("line %q is %d columns wide in a 14-column terminal", l, n)
+		}
+	}
+	if w, _ := (Picker{Rows: []string{"仕事"}}).Size(); w != 35 {
+		t.Errorf("size %d", w)
+	}
+	if width("仕事") != 4 {
+		t.Errorf("width(仕事) = %d", width("仕事"))
+	}
+}

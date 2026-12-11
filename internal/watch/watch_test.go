@@ -67,13 +67,15 @@ func (m *memStore) Save(s snapshot.Snapshot, _ int) error {
 	return nil
 }
 
-func (m *memStore) Rename(from, to string) error {
-	if s, ok := m.snaps[from]; ok {
-		delete(m.snaps, from)
-		s.Session = to
-		m.snaps[to] = s
+func (m *memStore) Rename(from, to string) (bool, error) {
+	s, ok := m.snaps[from]
+	if _, taken := m.snaps[to]; !ok || taken {
+		return false, nil
 	}
-	return nil
+	delete(m.snaps, from)
+	s.Session = to
+	m.snaps[to] = s
+	return true, nil
 }
 
 func (m *memStore) Restoring(name string) bool { return m.restoring[name] }
@@ -278,5 +280,30 @@ func TestRecordSeesTrackedSessions(t *testing.T) {
 	_ = w.Tick(time.Now())
 	if !slices.Equal(recorded, []string{"dev"}) {
 		t.Errorf("recorded %v; want only tracked sessions that aren't being restored", recorded)
+	}
+}
+
+func TestRenamingOntoASavedNameKeepsBoth(t *testing.T) {
+	web := snap("web", "a", "b", "c")
+	web.Origin = "saved"
+	st := &memStore{snaps: map[string]snapshot.Snapshot{"web": web}}
+	tm := &fakeTmux{}
+	w := newWatcher(st, tm)
+	now := time.Now()
+
+	notes := snap("notes", "a")
+	notes.Origin = "new"
+	tm.set("$5", notes)
+	_ = w.Tick(now)
+	notes.Session = "web"
+	tm.set("$5", notes)
+	for i := range 3 {
+		_ = w.Tick(now.Add(time.Duration(i+1) * 20 * time.Second))
+	}
+	if got := st.snaps["web"]; got.Origin != "saved" || len(got.Windows) != 3 {
+		t.Errorf("the saved web was replaced: %+v", got)
+	}
+	if _, ok := st.snaps["notes"]; !ok {
+		t.Error("notes' save was lost")
 	}
 }

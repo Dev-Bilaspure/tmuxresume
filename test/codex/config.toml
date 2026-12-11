@@ -1,5 +1,6 @@
 model = "fake-model"
 model_provider = "fake"
+check_for_update_on_startup = false
 
 [model_providers.fake]
 name = "fake"

@@ -222,7 +222,8 @@ key = "R"   # prefix + key opens the session picker; "" for none
 ```
 
 `track` and `untrack` edit this file for you. The watcher picks up changes
-without a restart.
+without a restart, except to `interval`, which takes effect the next time tmux
+starts.
 
 | Variable            | Effect                                    |
 | ------------------- | ----------------------------------------- |

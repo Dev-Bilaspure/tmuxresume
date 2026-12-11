@@ -15,7 +15,7 @@ import (
 type Store interface {
 	Load(name string) (snapshot.Snapshot, error)
 	Save(s snapshot.Snapshot, keep int) error
-	Rename(from, to string) error
+	Rename(from, to string) (bool, error)
 	Restoring(name string) bool
 }
 
@@ -149,12 +149,14 @@ func (w *Watcher) rename(from, to string, observed snapshot.Snapshot) {
 	if s, ok := w.sessions[from]; ok && s.committed != nil && !s.committed.SameOrigin(observed.Origin) {
 		return
 	}
-	if err := w.Store.Rename(from, to); err != nil {
+	moved, err := w.Store.Rename(from, to)
+	if err != nil {
 		w.Logf("rename %s to %s: %v", from, to, err)
 		return
 	}
-	if s, ok := w.sessions[from]; ok {
-		delete(w.sessions, from)
+	s, ok := w.sessions[from]
+	delete(w.sessions, from)
+	if moved && ok {
 		s.committed, s.observed = nil, nil
 		w.sessions[to] = s
 	}

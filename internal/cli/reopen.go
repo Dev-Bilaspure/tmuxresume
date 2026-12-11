@@ -77,7 +77,7 @@ func (a *app) closed() ([]closed.Item, error) {
 		}
 		done := a.store.Reopened(instances[name])
 		for _, it := range closed.Find(name, instances[name], a.snapshots(name), func(id string) bool { return open[id] }) {
-			if !done[it.ID()] {
+			if _, ok := done[it.ID()]; !ok {
 				items = append(items, it)
 			}
 		}
@@ -120,10 +120,14 @@ func (a *app) reopen(it closed.Item) error {
 	if it.Pane < 0 {
 		pane, err = restore.ReopenWindow(a.tmux, it.Session, it.Window, o)
 	} else {
-		pane, err = restore.ReopenPane(a.tmux, it.Window, it.Pane, o)
+		pane, err = restore.ReopenPane(a.tmux, a.withReopened(it), it.Pane, o)
 	}
 	if pane != "" {
-		if err := a.store.MarkReopened(it.Instance, it.ID()); err != nil {
+		as := ""
+		if it.Pane >= 0 {
+			as = pane
+		}
+		if err := a.store.MarkReopened(it.Instance, it.ID(), as); err != nil {
 			a.warnf("could not record that %s was reopened: %v", what(it), err)
 		}
 	}
@@ -131,6 +135,20 @@ func (a *app) reopen(it closed.Item) error {
 		return err
 	}
 	return a.focus(pane, what(it))
+}
+
+// withReopened returns the window a closed pane was in, with its neighbours
+// that were reopened since under the ids they came back as.
+func (a *app) withReopened(it closed.Item) snapshot.Window {
+	w := it.Window
+	w.Panes = slices.Clone(w.Panes)
+	moved := a.store.Reopened(it.Instance)
+	for j := range w.Panes {
+		if id := moved[w.Panes[j].ID]; id != "" && j != it.Pane {
+			w.Panes[j].ID = id
+		}
+	}
+	return w
 }
 
 func (a *app) stillClosed(it closed.Item) bool {

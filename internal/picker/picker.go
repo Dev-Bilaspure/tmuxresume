@@ -6,7 +6,8 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/mattn/go-runewidth"
 )
 
 const footer = "↑↓ move  enter select  esc cancel"
@@ -141,11 +142,12 @@ func (p Picker) fit(s string, indent int) string {
 	if room <= 0 {
 		return ""
 	}
-	r := []rune(s)
-	return string(r[:room])
+	return runewidth.Truncate(s, room, "")
 }
 
-func width(s string) int { return utf8.RuneCountInString(s) }
+// width is how many columns s takes in a terminal, where CJK characters and
+// most emoji take two.
+func width(s string) int { return runewidth.StringWidth(s) }
 
 func erase(lines int) string {
 	if lines == 0 {

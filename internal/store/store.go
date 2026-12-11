@@ -47,7 +47,11 @@ func DefaultRoot() (string, error) {
 }
 
 func (s Store) sessionDir(name string) string {
-	return filepath.Join(s.Dir, "sessions", url.PathEscape(name))
+	escaped := url.PathEscape(name)
+	if strings.Trim(escaped, ".") == "" {
+		escaped = "%2E" + strings.ReplaceAll(escaped, ".", "%2E")
+	}
+	return filepath.Join(s.Dir, "sessions", escaped)
 }
 
 func (s Store) Load(name string) (snapshot.Snapshot, error) {
@@ -61,14 +65,14 @@ func (s Store) load(dir string) (snapshot.Snapshot, error) {
 	if !errors.Is(err, errDamaged) {
 		return snap, err
 	}
-	history, _ := history(dir)
-	if len(history) == 0 {
+	older, _ := history(dir)
+	if len(older) == 0 {
 		return snap, err
 	}
 	if s.Warnf != nil {
-		s.Warnf("%v; using the snapshot from %s instead", err, history[0].ID)
+		s.Warnf("%v; using the snapshot from %s instead", err, older[0].ID)
 	}
-	return history[0].Snapshot, nil
+	return older[0].Snapshot, nil
 }
 
 func (s Store) Save(snap snapshot.Snapshot, keep int) error {
@@ -277,25 +281,26 @@ func (s Store) NewServer(id string) bool {
 const reopenedFile = "reopened"
 
 // Reopened returns the windows and panes of a running session that were
-// already reopened, so they aren't offered again.
-func (s Store) Reopened(instance string) map[string]bool {
-	ids := map[string]bool{}
+// already reopened, so they aren't offered again, each with the id of the
+// pane it came back as.
+func (s Store) Reopened(instance string) map[string]string {
+	ids := map[string]string{}
 	data, _ := os.ReadFile(filepath.Join(s.Dir, reopenedFile))
 	for _, line := range strings.Split(string(data), "\n") {
-		if in, id, ok := strings.Cut(line, " "); ok && in == instance {
-			ids[id] = true
+		if f := strings.Fields(line); len(f) >= 2 && f[0] == instance {
+			ids[f[1]] = strings.Join(f[2:], "")
 		}
 	}
 	return ids
 }
 
-func (s Store) MarkReopened(instance, id string) error {
+func (s Store) MarkReopened(instance, id, as string) error {
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return err
 	}
 	path := filepath.Join(s.Dir, reopenedFile)
 	data, _ := os.ReadFile(path)
-	lines := append(strings.Split(strings.TrimSpace(string(data)), "\n"), instance+" "+id)
+	lines := append(strings.Split(strings.TrimSpace(string(data)), "\n"), strings.TrimSpace(instance+" "+id+" "+as))
 	lines = lines[max(len(lines)-200, 0):]
 	tmp, err := writeTemp(s.Dir, []byte(strings.TrimSpace(strings.Join(lines, "\n"))+"\n"))
 	if err != nil {
@@ -312,15 +317,17 @@ func (s Store) Forget(name string) error {
 	return os.RemoveAll(dir)
 }
 
-func (s Store) Rename(from, to string) error {
+// Rename moves a session's saves to its new name and reports whether it did.
+// It never replaces a session saved under the new name.
+func (s Store) Rename(from, to string) (bool, error) {
 	src, dst := s.sessionDir(from), s.sessionDir(to)
 	if _, err := os.Stat(src); err != nil {
-		return nil
+		return false, nil
 	}
-	if err := os.RemoveAll(dst); err != nil {
-		return err
+	if _, err := os.Stat(dst); err == nil {
+		return false, nil
 	}
-	return os.Rename(src, dst)
+	return true, os.Rename(src, dst)
 }
 
 func read(path string) (snapshot.Snapshot, error) {

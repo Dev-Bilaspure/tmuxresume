@@ -78,17 +78,30 @@ func Restore(r Runner, s snapshot.Snapshot, o Options) error {
 	}
 	b := builder{r: r, o: o, name: cmp.Or(o.Name, s.Session), origin: s.Origin}
 	if err := b.restore(windows); err != nil {
-		_, _ = r.Run("kill-session", "-t", "="+b.name)
+		if b.created {
+			_, _ = r.Run("kill-session", "-t", "="+b.name)
+		}
 		return err
 	}
 	return nil
 }
 
 type builder struct {
-	r      Runner
-	o      Options
-	name   string
-	origin string
+	r       Runner
+	o       Options
+	name    string
+	origin  string
+	created bool
+	sh      *string
+}
+
+// shell is the shell commands are typed into: the one tmux starts panes with.
+func (b *builder) shell() string {
+	if b.sh == nil {
+		out, _ := b.r.Run("show-options", "-gv", "default-shell")
+		b.sh = &out
+	}
+	return *b.sh
 }
 
 type launch struct {
@@ -202,13 +215,17 @@ func neighbour(panes []snapshot.Pane, i int, open []string) (string, bool) {
 // build creates a window and its panes. It returns what to start in them and
 // the pane to focus, and removes the window again if it fails part way.
 func (b *builder) build(w snapshot.Window, first bool) ([]launch, string, error) {
-	panes, err := b.window(w, first)
+	starts := make([][]string, len(w.Panes))
+	for j, p := range w.Panes {
+		starts[j] = b.o.Start(p)
+	}
+	panes, err := b.window(w, first, starts)
 	var launches []launch
 	focus := ""
 	if err == nil {
 		focus = panes[0]
 		for j, p := range w.Panes {
-			launches = append(launches, launch{panes[j], p.Program, b.o.Start(p) != nil})
+			launches = append(launches, launch{panes[j], p.Program, starts[j] != nil})
 			if p.Active {
 				focus = panes[j]
 			}
@@ -247,7 +264,7 @@ func (b *builder) target(index string) string {
 	return "=" + b.name + ":" + index
 }
 
-func (b *builder) window(w snapshot.Window, first bool) ([]string, error) {
+func (b *builder) window(w snapshot.Window, first bool, starts [][]string) ([]string, error) {
 	want := strconv.Itoa(w.Index)
 	args := []string{"new-window", "-d", "-t", b.target(want)}
 	if first {
@@ -260,10 +277,11 @@ func (b *builder) window(w snapshot.Window, first bool) ([]string, error) {
 		args = append(args, "-n", w.Name)
 	}
 	args = append(args, "-c", b.dir(w.Panes[0].Cwd), "-P", "-F", "#{window_index}"+tmux.Sep+"#{pane_id}")
-	out, err := b.r.Run(append(args, b.o.Start(w.Panes[0])...)...)
+	out, err := b.r.Run(append(args, starts[0]...)...)
 	if err != nil {
 		return nil, err
 	}
+	b.created = b.created || first
 	index, pane, ok := strings.Cut(out, tmux.Sep)
 	if !ok {
 		return nil, fmt.Errorf("unexpected tmux output %q", out)
@@ -280,9 +298,9 @@ func (b *builder) window(w snapshot.Window, first bool) ([]string, error) {
 		}
 	}
 
-	for _, p := range w.Panes[1:] {
+	for j, p := range w.Panes[1:] {
 		args := []string{"split-window", "-d", "-t", pane, "-c", b.dir(p.Cwd), "-P", "-F", "#{pane_id}"}
-		id, err := b.r.Run(append(args, b.o.Start(p)...)...)
+		id, err := b.r.Run(append(args, starts[j+1]...)...)
 		if err != nil {
 			return panes, err
 		}
@@ -303,7 +321,9 @@ func (b *builder) dir(path string) string {
 	if path != "" && b.o.DirExists(path) {
 		return path
 	}
-	b.o.Warnf("%s no longer exists, using %s", path, b.o.Home)
+	if path != "" {
+		b.o.Warnf("%s no longer exists, using %s", path, b.o.Home)
+	}
 	return b.o.Home
 }
 
@@ -334,17 +354,21 @@ func (b *builder) launch(l launch) error {
 func (b *builder) waitForPrompt(l launch) {
 	for deadline := time.Now().Add(b.o.PromptWait); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		out, err := b.r.Run("display-message", "-p", "-t", l.pane, "#{cursor_x},#{cursor_y},#{"+tmux.ShownOption+"}")
-		if err != nil {
+		if err != nil || out == "" {
 			return
 		}
-		x, rest, _ := strings.Cut(out, ",")
-		if !l.shown && !strings.HasPrefix(out, "0,0,") || l.shown && x != "0" && strings.HasSuffix(rest, ",1") {
+		drawn := !strings.HasPrefix(out, "0,0,")
+		prompt := !strings.HasPrefix(out, "0,") && strings.HasSuffix(out, ",1")
+		if !l.shown && drawn || l.shown && prompt {
 			return
 		}
 	}
 }
 
+// command returns what to type into a pane, and whether to run it.
 func (b *builder) command(p snapshot.Program) (string, bool) {
+	var args []string
+	run := true
 	switch p.Kind {
 	case snapshot.Agent:
 		var s snapshot.AgentSession
@@ -356,16 +380,22 @@ func (b *builder) command(p snapshot.Program) (string, bool) {
 			b.o.Warnf("tmuxresume doesn't know how to resume %q, leaving a shell", s.Tool)
 			return "", false
 		}
-		args, note := a.Resume(s)
-		if note != "" {
+		var note string
+		if args, note = a.Resume(s); note != "" {
 			b.o.Warnf("%s", note)
 		}
-		return shell.Join(args), true
 	case snapshot.Command:
-		command := shell.Join(p.Command)
-		return command, Restartable(p.Command) || b.o.Runs(command)
+		args = p.Command
+		run = Restartable(args) || b.o.Runs(shell.Join(args))
+	default:
+		return "", false
 	}
-	return "", false
+	typed, ok := shell.For(b.shell(), args)
+	if !ok {
+		b.o.Warnf("not typing %s: it can't be quoted safely for %s", shell.Join(args), b.shell())
+		return "", false
+	}
+	return typed, run
 }
 
 func layoutSize(layout string) (string, string, bool) {

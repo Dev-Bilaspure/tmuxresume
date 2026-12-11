@@ -89,6 +89,37 @@ func TestReadInTmux(t *testing.T) {
 		t.Errorf("a prompt wrapping over two rows was kept:\n%q", got[max(len(got)-120, 0):])
 	}
 
+	run("new-window", "-d", "-t", "=out:5", "sh -c 'echo compiling; echo ready on :3000; sleep 100'")
+	var server tmux.Pane
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		panes, _ := c.Panes()
+		for _, p := range panes {
+			if p.WindowIndex == 5 {
+				server = p
+			}
+		}
+		if server.CursorY == 2 {
+			break
+		}
+	}
+	if got := record(server); got != "compiling\nready on :3000\n" {
+		t.Errorf("a program's last line was lost: %q", got)
+	}
+
+	run("new-window", "-d", "-t", "=out:6", "seq 900 990 | less")
+	var pager tmux.Pane
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline) && !pager.Alternate; time.Sleep(50 * time.Millisecond) {
+		panes, _ := c.Panes()
+		for _, p := range panes {
+			if p.WindowIndex == 6 {
+				pager = p
+			}
+		}
+	}
+	if got := record(pager); strings.Contains(got, "900") {
+		t.Errorf("the first line of less was saved: %q", got)
+	}
+
 	run("send-keys", "-t", "=out:", "echo ready; seq 500 600 | less", "Enter")
 	p := settle("ready")
 	for i := 0; !p.Alternate && i < 20; i++ {
