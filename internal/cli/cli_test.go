@@ -461,7 +461,7 @@ func TestReopen(t *testing.T) {
 	if out := answer("\r", "reopen"); !strings.Contains(out, "Reopened pane in editor in work.") {
 		t.Errorf("reopen pane:\n%s", out)
 	}
-	cells := regexp.MustCompile(`^[0-9a-f]+,|(\d+x\d+,\d+,\d+),\d+`)
+	cells := regexp.MustCompile(`^[0-9a-f]+,|(\d+x\d+,\d+,\d+),\d+|,"I":"%\d+"`)
 	if got := tmux("display-message", "-p", "-t", "=work:0", "#{window_layout}"); cells.ReplaceAllString(got, "$1") != cells.ReplaceAllString(layout, "$1") {
 		t.Errorf("layout after reopening the pane: %s, was %s", got, layout)
 	}

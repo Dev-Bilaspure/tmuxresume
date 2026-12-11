@@ -167,7 +167,16 @@ func TestReopenInTmux(t *testing.T) {
 	run("split-window", "-v", "-t", "=src:0.0", "-c", d)
 	run("new-window", "-t", "=src:3", "-n", "logs", "-c", b, "sleep 300")
 	run("split-window", "-t", "=src:3", "-c", d)
-	saved := snapshotOf(t, c, "src", nil)
+	settled := func() snapshot.Snapshot {
+		t.Helper()
+		var s snapshot.Snapshot
+		waitFor(t, func() (bool, string) {
+			s = snapshotOf(t, c, "src", nil)
+			return len(s.Windows) == 2 && s.Windows[0].Panes[1].Cwd == d && s.Windows[1].Panes[1].Cwd == d, fmt.Sprintf("%+v", s)
+		})
+		return s
+	}
+	saved := settled()
 	code, logs := saved.Windows[0], saved.Windows[1]
 
 	run("kill-window", "-t", "=src:3")
@@ -183,7 +192,7 @@ func TestReopenInTmux(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	now := snapshotOf(t, c, "src", nil)
+	now := settled()
 	if len(now.Windows) != 2 {
 		t.Fatalf("got %d windows, want 2", len(now.Windows))
 	}
