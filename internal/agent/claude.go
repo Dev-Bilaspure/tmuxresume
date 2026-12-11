@@ -20,10 +20,11 @@ type Claude struct {
 }
 
 type ClaudeSession struct {
-	PID  int    `json:"pid"`
-	ID   string `json:"sessionId"`
-	Name string `json:"name"`
-	Cwd  string `json:"cwd"`
+	PID        int    `json:"pid"`
+	ID         string `json:"sessionId"`
+	Name       string `json:"name"`
+	NameSource string `json:"nameSource"`
+	Cwd        string `json:"cwd"`
 }
 
 func ClaudeConfigDir() string {
@@ -54,6 +55,9 @@ func RunningClaude(dir string) (map[int]ClaudeSession, error) {
 		if json.Unmarshal(data, &s) != nil || s.PID == 0 || !validID(s.ID) {
 			continue
 		}
+		if s.NameSource == "derived" {
+			s.Name = ""
+		}
 		sessions[s.PID] = s
 	}
 	return sessions, nil
@@ -64,7 +68,9 @@ func (c *Claude) Name() string { return "claude" }
 func (c *Claude) Find(pane Pane) (snapshot.AgentSession, string, bool) {
 	for _, p := range pane.Procs {
 		if s, ok := c.running[p.PID]; ok {
-			return claudeSession(s.ID, s.Name, p.Args), s.Cwd, true
+			session := claudeSession(s.ID, s.Name, p.Args)
+			session.New = !c.transcriptExists(s.ID)
+			return session, s.Cwd, true
 		}
 	}
 	for _, p := range pane.Procs {
@@ -76,6 +82,9 @@ func (c *Claude) Find(pane Pane) (snapshot.AgentSession, string, bool) {
 }
 
 func (c *Claude) Resume(s snapshot.AgentSession) ([]string, string) {
+	if s.New {
+		return append([]string{"claude"}, carriedFlags(append([]string{"claude"}, s.Flags...))...), ""
+	}
 	args := []string{"claude", "--resume"}
 	var note string
 	switch {

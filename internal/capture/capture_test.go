@@ -84,6 +84,13 @@ func claudeWith(t *testing.T, pid int) agent.Agent {
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	transcript := filepath.Join(dir, "projects", "-work-auth", sessionID+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(transcript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(transcript, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return agent.LoadClaude(dir)
 }
 
