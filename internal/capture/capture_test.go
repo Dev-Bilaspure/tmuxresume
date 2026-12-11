@@ -18,14 +18,23 @@ const sessionID = "cf935f03-d89f-4570-a838-07eb766d3df5"
 
 func procs() *proc.Table {
 	argv := map[int][]string{
-		21: {"claude", "--model", "opus"},
-		31: {"npm", "run", "dev"},
-		32: {"node", "vite"},
-		41: {"caffeinate", "-i", "claude"},
-		42: {"claude", "--resume", sessionID},
-		60: {"htop"},
-		70: {"sh", "-c", "sleep 300"},
-		71: {"sleep", "300"},
+		21:  {"claude", "--model", "opus"},
+		31:  {"npm", "run", "dev"},
+		32:  {"node", "vite"},
+		41:  {"caffeinate", "-i", "claude"},
+		42:  {"claude", "--resume", sessionID},
+		60:  {"htop"},
+		70:  {"sh", "-c", "sleep 300"},
+		71:  {"sleep", "300"},
+		81:  {"bash"},
+		82:  {"vim", "main.go"},
+		91:  {"nix", "develop"},
+		92:  {"bash", "--rcfile", "/tmp/nix-shell.rc"},
+		100: {"sh", "-c", "bash"},
+		101: {"bash"},
+		102: {"nvim", "main.go"},
+		110: {"nvim", "notes.md"},
+		111: {"nvim", "--embed", "notes.md"},
 	}
 	return proc.NewTable([]proc.Entry{
 		{PID: 10, PPID: 1, Name: "-zsh"},
@@ -43,6 +52,17 @@ func procs() *proc.Table {
 		{PID: 60, PPID: 1, Name: "htop"},
 		{PID: 70, PPID: 1, Name: "sh"},
 		{PID: 71, PPID: 70, Name: "sleep"},
+		{PID: 80, PPID: 1, Name: "zsh"},
+		{PID: 81, PPID: 80, Name: "bash"},
+		{PID: 82, PPID: 81, Name: "vim"},
+		{PID: 90, PPID: 1, Name: "zsh"},
+		{PID: 91, PPID: 90, Name: "nix"},
+		{PID: 92, PPID: 91, Name: "bash"},
+		{PID: 100, PPID: 1, Name: "sh"},
+		{PID: 101, PPID: 100, Name: "bash"},
+		{PID: 102, PPID: 101, Name: "nvim"},
+		{PID: 110, PPID: 1, Name: "nvim"},
+		{PID: 111, PPID: 110, Name: "nvim"},
 	}, func(pid int) ([]string, error) { return argv[pid], nil })
 }
 
@@ -67,6 +87,10 @@ func claudeWith(t *testing.T, pid int) agent.Agent {
 	return agent.LoadClaude(dir)
 }
 
+func command(args ...string) snapshot.Program {
+	return snapshot.Program{Kind: snapshot.Command, Command: args}
+}
+
 func TestPrograms(t *testing.T) {
 	c := Capturer{Procs: procs(), Agents: []agent.Agent{claudeWith(t, 21)}, Now: time.Unix(1, 0)}
 	cases := []struct {
@@ -82,6 +106,12 @@ func TestPrograms(t *testing.T) {
 		{"background job at prompt", pane(4, 0, 50, "zsh"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
 		{"pane started with a command", pane(5, 0, 60, "htop"), snapshot.Program{Kind: snapshot.Command, Command: []string{"htop"}}, "/pane"},
 		{"command under a non-exec sh -c", pane(6, 0, 70, "sh"), snapshot.Program{Kind: snapshot.Command, Command: []string{"sleep", "300"}}, "/pane"},
+		{"program in a nested shell", pane(7, 0, 80, "vim"), command("vim", "main.go"), "/pane"},
+		{"idle nested shell", pane(7, 0, 80, "bash"), command("bash"), "/pane"},
+		{"idle shell opened by a command", pane(8, 0, 90, "bash"), command("nix", "develop"), "/pane"},
+		{"program under a pane started as sh -c bash", pane(9, 0, 100, "nvim"), command("nvim", "main.go"), "/pane"},
+		{"idle pane started as sh -c bash", pane(9, 0, 100, "bash"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
+		{"pane started with a program that has children", pane(10, 0, 110, "nvim"), command("nvim", "notes.md"), "/pane"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
