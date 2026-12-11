@@ -111,7 +111,11 @@ change and two sessions can share one. If the conversation has since been
 deleted, the pane opens the `claude --resume` picker instead. Flags carried
 over to the resumed session: `--model`, `--permission-mode`, `--effort`,
 `--agent`, `--add-dir`, `--settings`, `--mcp-config`,
-`--dangerously-skip-permissions` and `--verbose`.
+`--dangerously-skip-permissions` and `--verbose`. A pane that moved to another
+conversation with `/clear` or `/resume` comes back on the one it had open last,
+and a Claude that hadn't started a conversation comes back as plain `claude`.
+This was checked against Claude Code 2.1.341 with `test/claude/run.sh`, which
+runs the real CLI in Docker.
 
 Codex keeps its conversations in a background process shared by every running
 Codex, so nothing on disk says which pane has which thread. Codex does title
