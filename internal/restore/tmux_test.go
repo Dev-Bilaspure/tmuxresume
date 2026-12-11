@@ -1,6 +1,7 @@
 package restore
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -30,7 +31,14 @@ func startServer(t *testing.T) tmux.Client {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("start tmux: %v: %s", err, out)
 	}
-	t.Cleanup(func() { _, _ = c.Run("kill-server") })
+	t.Cleanup(func() {
+		_, _ = c.Run("kill-server")
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if _, err := c.Run("list-sessions"); errors.Is(err, tmux.ErrNoServer) {
+				return
+			}
+		}
+	})
 	return c
 }
 
@@ -227,5 +235,43 @@ func TestReopenInTmux(t *testing.T) {
 	}
 	if out := run("list-windows", "-t", "=src", "-F", "#{window_index}:#{window_name}"); !strings.Contains(out, "5:logs") {
 		t.Errorf("windows = %s", out)
+	}
+}
+
+func TestRestoreShowsSavedOutputInTmux(t *testing.T) {
+	c := startServer(t)
+	work := dir(t)
+	saved := filepath.Join(dir(t), "output")
+	write(t, saved, "\x1b[32mPASS\x1b[0m old test run\nFAIL auth_test.go:42\n\x1b[0m")
+	s := snapshot.Snapshot{Session: "back", Windows: []snapshot.Window{{Index: 0, Name: "dev", Panes: []snapshot.Pane{
+		{ID: "%1", Cwd: work, Program: snapshot.Program{Kind: snapshot.Command, Command: []string{"make", "watch"}}},
+		{ID: "%2", Cwd: work, Program: snapshot.Program{Kind: snapshot.Shell}},
+	}}}}
+	start := func(p snapshot.Pane) []string {
+		if p.ID != "%1" {
+			return nil
+		}
+		script := `cat "$1"; tmux set-option -p -t "$TMUX_PANE" ` + tmux.ShownOption + ` 1; exec /bin/sh`
+		return []string{"/bin/sh", "-c", script, "sh", saved}
+	}
+	if err := Restore(c, s, Options{Agents: []agent.Agent{}, Start: start, PromptWait: 3 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	var screen string
+	waitFor(t, func() (bool, string) {
+		screen, _ = c.Run("capture-pane", "-p", "-t", "=back:0.0")
+		return strings.Contains(screen, "make watch"), screen
+	})
+	if strings.Count(screen, "make watch") != 1 || !strings.Contains(screen, "PASS old test run\nFAIL auth_test.go:42\n") {
+		t.Errorf("pane shows:\n%s", screen)
+	}
+	if strings.Index(screen, "FAIL") > strings.Index(screen, "make watch") {
+		t.Errorf("command typed above the saved output:\n%s", screen)
+	}
+	if out, _ := c.Run("capture-pane", "-p", "-t", "=back:0.1"); strings.Contains(out, "PASS") {
+		t.Errorf("output shown in the wrong pane:\n%s", out)
+	}
+	if cwd, _ := c.Run("display-message", "-p", "-t", "=back:0.0", "#{pane_current_path}"); cwd != work {
+		t.Errorf("pane is in %s, want %s", cwd, work)
 	}
 }
