@@ -16,6 +16,7 @@ type Table struct {
 	names    map[int]string
 	children map[int][]int
 	args     func(pid int) ([]string, error)
+	environ  func(pid int) ([]string, error)
 }
 
 func Load() (*Table, error) {
@@ -23,11 +24,11 @@ func Load() (*Table, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewTable(entries, args), nil
+	return NewTable(entries, args, environ), nil
 }
 
-func NewTable(entries []Entry, args func(int) ([]string, error)) *Table {
-	t := &Table{names: map[int]string{}, children: map[int][]int{}, args: args}
+func NewTable(entries []Entry, args, environ func(int) ([]string, error)) *Table {
+	t := &Table{names: map[int]string{}, children: map[int][]int{}, args: args, environ: environ}
 	for _, e := range entries {
 		t.names[e.PID] = e.Name
 		if e.PPID != e.PID {
@@ -79,4 +80,19 @@ func (t *Table) Args(pid int) []string {
 		return nil
 	}
 	return a
+}
+
+// Getenv returns a variable from a process's environment, or "" if it can't
+// be read.
+func (t *Table) Getenv(pid int, key string) string {
+	if t.environ == nil {
+		return ""
+	}
+	env, _ := t.environ(pid)
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == key {
+			return v
+		}
+	}
+	return ""
 }

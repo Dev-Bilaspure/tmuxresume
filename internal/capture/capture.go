@@ -1,6 +1,9 @@
 package capture
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -16,6 +19,7 @@ type Processes interface {
 	Descendants(pid int) []int
 	Name(pid int) string
 	Args(pid int) []string
+	Getenv(pid int, key string) string
 }
 
 type Capturer struct {
@@ -114,7 +118,47 @@ func (c Capturer) program(p tmux.Pane) (snapshot.Program, string) {
 	if len(args) == 0 {
 		return snapshot.Program{Kind: snapshot.Shell}, ""
 	}
-	return snapshot.Program{Kind: snapshot.Command, Command: args}, ""
+	return snapshot.Program{Kind: snapshot.Command, Command: c.asTyped(fg, args, p.Path)}, ""
+}
+
+var interpreter = regexp.MustCompile(`^(node|nodejs|bun|python[0-9.]*|ruby|perl|php|sh|bash|zsh|dash|ksh)$`)
+
+// asTyped returns a command the way it was most likely typed. A script run
+// by an interpreter, such as `node /…/bin/pnpm dev`, becomes `pnpm dev` when
+// that name on the program's own PATH is the very same file. It then reads as
+// typed, and keeps working after a version manager moves to a new interpreter.
+func (c Capturer) asTyped(pid int, args []string, cwd string) []string {
+	if len(args) < 2 || !interpreter.MatchString(filepath.Base(args[0])) {
+		return args
+	}
+	script, name := args[1], filepath.Base(args[1])
+	if !filepath.IsAbs(script) {
+		script = filepath.Join(cwd, script)
+	}
+	found := lookPath(name, c.Procs.Getenv(pid, "PATH"))
+	if found == "" || !sameFile(found, script) {
+		return args
+	}
+	return append([]string{name}, args[2:]...)
+}
+
+func lookPath(name, path string) string {
+	for _, dir := range filepath.SplitList(path) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		file := filepath.Join(dir, name)
+		if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return file
+		}
+	}
+	return ""
+}
+
+func sameFile(a, b string) bool {
+	x, errX := os.Stat(a)
+	y, errY := os.Stat(b)
+	return errX == nil && errY == nil && os.SameFile(x, y)
 }
 
 // foreground finds the program tmux shows as running in the pane: the

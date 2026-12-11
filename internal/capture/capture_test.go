@@ -3,6 +3,7 @@ package capture
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -79,7 +80,7 @@ func procs() *proc.Table {
 		{PID: 140, PPID: 1, Name: "zsh"},
 		{PID: 141, PPID: 140, Name: "claude"},
 		{PID: 150, PPID: 1, Name: "bash"},
-	}, func(pid int) ([]string, error) { return argv[pid], nil })
+	}, func(pid int) ([]string, error) { return argv[pid], nil }, nil)
 }
 
 func pane(window, index, pid int, command string) tmux.Pane {
@@ -224,4 +225,97 @@ func TestOutermostAgentWins(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
 	}
+}
+
+func TestCommandsAsTyped(t *testing.T) {
+	bin, other := t.TempDir(), t.TempDir()
+	for _, f := range []string{filepath.Join(bin, "pnpm"), filepath.Join(bin, "aws"), filepath.Join(other, "pnpm")} {
+		if err := os.WriteFile(f, []byte("#!/usr/bin/env node\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(bin, "pnpm"), filepath.Join(other, "pnpm-link")); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		args []string
+		path string
+		want []string
+	}{
+		{"pnpm under nvm", []string{"node", bin + "/pnpm", "dev"}, bin, []string{"pnpm", "dev"}},
+		{"a python tool", []string{"/usr/bin/python3.12", bin + "/aws", "s3", "ls"}, bin, []string{"aws", "s3", "ls"}},
+		{"through a symlink on PATH", []string{"node", other + "/pnpm-link", "dev"}, other, []string{"pnpm-link", "dev"}},
+		{"the name runs a different file", []string{"node", bin + "/pnpm", "dev"}, other + ":" + bin, []string{"node", bin + "/pnpm", "dev"}},
+		{"not on PATH", []string{"node", bin + "/pnpm", "dev"}, "/usr/bin", []string{"node", bin + "/pnpm", "dev"}},
+		{"PATH unreadable", []string{"node", bin + "/pnpm", "dev"}, "", []string{"node", bin + "/pnpm", "dev"}},
+		{"an option before the script", []string{"node", "--inspect", bin + "/pnpm"}, bin, []string{"node", "--inspect", bin + "/pnpm"}},
+		{"not an interpreter", []string{"vim", bin + "/pnpm"}, bin, []string{"vim", bin + "/pnpm"}},
+		{"a script in the pane's directory", []string{"bash", "./pnpm", "x"}, bin, []string{"pnpm", "x"}},
+		{"a relative PATH entry", []string{"node", bin + "/pnpm"}, ".", []string{"node", bin + "/pnpm"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			procs := proc.NewTable([]proc.Entry{{PID: 2, PPID: 1, Name: "zsh"}, {PID: 3, PPID: 2, Name: filepath.Base(tc.args[0])}},
+				func(pid int) ([]string, error) {
+					if pid == 3 {
+						return tc.args, nil
+					}
+					return []string{"zsh"}, nil
+				},
+				func(int) ([]string, error) { return []string{"PATH=" + tc.path}, nil })
+			p := tmux.Pane{SessionID: "$1", SessionName: "s", PaneID: "%1", PID: 2, Path: bin, Command: filepath.Base(tc.args[0])}
+			got := Capturer{Procs: procs}.Sessions([]tmux.Pane{p})[0].Snapshot.Windows[0].Panes[0].Program.Command
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestMain lets the test binary stand in for an interpreter running a script.
+func TestMain(m *testing.M) {
+	if os.Getenv(fakeInterpreter) != "" {
+		time.Sleep(30 * time.Second)
+		return
+	}
+	os.Exit(m.Run())
+}
+
+const fakeInterpreter = "TMUXRESUME_FAKE_INTERPRETER"
+
+func TestCommandAsTypedForARealProcess(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, bin := t.TempDir(), t.TempDir()
+	node := filepath.Join(dir, "node")
+	if err := os.Symlink(self, node); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(bin, "devserver")
+	if err := os.WriteFile(script, []byte("#!"+node+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(script, "--port", "3000")
+	cmd.Env = append(os.Environ(), fakeInterpreter+"=1", "PATH="+bin+":/usr/bin:/bin")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+
+	var got []string
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		procs, err := proc.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := tmux.Pane{SessionID: "$1", SessionName: "s", PaneID: "%1", PID: cmd.Process.Pid, Path: bin, Command: "node"}
+		got = Capturer{Procs: procs}.Sessions([]tmux.Pane{p})[0].Snapshot.Windows[0].Panes[0].Program.Command
+		if slices.Equal(got, []string{"devserver", "--port", "3000"}) {
+			return
+		}
+	}
+	t.Errorf("saved %q, want devserver --port 3000", got)
 }
