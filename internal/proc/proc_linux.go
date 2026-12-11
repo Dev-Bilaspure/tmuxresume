@@ -47,7 +47,15 @@ func parseStat(pid int, stat string) (Entry, error) {
 }
 
 func args(pid int) ([]string, error) {
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
+	return nulSeparated("/proc/" + strconv.Itoa(pid) + "/cmdline")
+}
+
+func environ(pid int) ([]string, error) {
+	return nulSeparated("/proc/" + strconv.Itoa(pid) + "/environ")
+}
+
+func nulSeparated(path string) ([]string, error) {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
