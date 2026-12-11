@@ -3,6 +3,7 @@ package watch
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/capture"
@@ -18,7 +19,13 @@ type Store interface {
 	Restoring(name string) bool
 }
 
+// ErrServerGone means another tmux server now answers on the watched socket.
+var ErrServerGone = errors.New("the tmux server was replaced")
+
 type Watcher struct {
+	// Server is the id of the watched tmux server. tmux reuses session ids,
+	// so a watcher that outlived its server must not record the next one.
+	Server  string
 	Capture func() ([]capture.Session, error)
 	Store   Store
 	Tracks  func(session string) bool
@@ -43,6 +50,8 @@ func (w *Watcher) Run(ctx context.Context, interval time.Duration) error {
 	for {
 		err := w.Tick(time.Now())
 		switch {
+		case errors.Is(err, ErrServerGone):
+			return nil
 		case errors.Is(err, tmux.ErrNoServer):
 			if misses++; misses >= 3 {
 				return nil
@@ -67,6 +76,11 @@ func (w *Watcher) Tick(now time.Time) error {
 	captured, err := w.Capture()
 	if err != nil {
 		return err
+	}
+	for _, c := range captured {
+		if w.Server != "" && !strings.HasPrefix(c.Snapshot.Instance, w.Server+"$") {
+			return ErrServerGone
+		}
 	}
 	for _, c := range captured {
 		name := c.Snapshot.Session
