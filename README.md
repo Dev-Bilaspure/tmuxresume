@@ -72,6 +72,7 @@ tmuxresume save                   save right now instead of waiting for the watc
 tmuxresume forget scratch         delete a saved session
 tmuxresume track dev web          record only these sessions
 tmuxresume untrack scratch        stop recording a session
+tmuxresume import                 bring in the sessions tmux-resurrect saved
 tmuxresume doctor                 check that everything is wired up
 ```
 
@@ -207,6 +208,12 @@ WSL; tmux itself doesn't run natively on Windows.
 restore the whole tmux server and restart programs by name. tmuxresume works
 per session, resumes coding agents on the exact conversation they had open,
 protects snapshots from shutdown teardown, and ships as a single binary.
+
+Moving over? `tmuxresume import` reads tmux-resurrect's latest save (from
+`@resurrect-dir` if you set one) and adds its sessions, without touching any
+session tmuxresume has already saved. If you turn on restore on start, turn off
+tmux-continuum's `@continuum-restore` so the two don't both rebuild your
+sessions.
 
 ## Uninstall
 

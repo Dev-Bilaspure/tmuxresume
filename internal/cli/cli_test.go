@@ -366,3 +366,31 @@ func TestLiveConfigChanges(t *testing.T) {
 		t.Errorf("changes %q, want %q", keys, want)
 	}
 }
+
+func TestImport(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	run := func(args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		root := newRoot(&app{out: &out, errOut: &out}, "test")
+		root.SetArgs(args)
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out.String())
+		}
+		return out.String()
+	}
+	save := "../resurrect/testdata/last.txt"
+	if out := run("import", save); !strings.Contains(out, "Imported dev (3 windows)") || !strings.Contains(out, "Imported ops (2 windows)") {
+		t.Errorf("first import:\n%s", out)
+	}
+	if out := run("import", save); !strings.Contains(out, "Skipped dev") || strings.Contains(out, "Imported") {
+		t.Errorf("second import:\n%s", out)
+	}
+	if out := run("show", "dev"); !strings.Contains(out, "vim notes.txt") || !strings.Contains(out, "claude") {
+		t.Errorf("show dev:\n%s", out)
+	}
+}
