@@ -31,6 +31,7 @@ type app struct {
 	self    string
 
 	in          io.Reader
+	answers     *bufio.Reader
 	out, errOut io.Writer
 	interactive bool
 }
@@ -94,7 +95,10 @@ func (a *app) warnf(format string, args ...any) {
 
 func (a *app) confirm(prompt string) bool {
 	fmt.Fprint(a.out, prompt+" [y/N] ")
-	line, _ := bufio.NewReader(a.in).ReadString('\n')
+	if a.answers == nil {
+		a.answers = bufio.NewReader(a.in)
+	}
+	line, _ := a.answers.ReadString('\n')
 	answer := strings.ToLower(strings.TrimSpace(line))
 	return answer == "y" || answer == "yes"
 }
