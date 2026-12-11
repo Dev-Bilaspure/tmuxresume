@@ -200,6 +200,36 @@ func (s Store) NewServer(id string) bool {
 	return os.WriteFile(path, []byte(id), 0o600) == nil
 }
 
+const reopenedFile = "reopened"
+
+// Reopened returns the windows and panes of a running session that were
+// already reopened, so they aren't offered again.
+func (s Store) Reopened(instance string) map[string]bool {
+	ids := map[string]bool{}
+	data, _ := os.ReadFile(filepath.Join(s.Dir, reopenedFile))
+	for _, line := range strings.Split(string(data), "\n") {
+		if in, id, ok := strings.Cut(line, " "); ok && in == instance {
+			ids[id] = true
+		}
+	}
+	return ids
+}
+
+func (s Store) MarkReopened(instance, id string) error {
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return err
+	}
+	path := filepath.Join(s.Dir, reopenedFile)
+	data, _ := os.ReadFile(path)
+	lines := append(strings.Split(strings.TrimSpace(string(data)), "\n"), instance+" "+id)
+	lines = lines[max(len(lines)-200, 0):]
+	tmp, err := writeTemp(s.Dir, []byte(strings.TrimSpace(strings.Join(lines, "\n"))+"\n"))
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
 func (s Store) Forget(name string) error {
 	dir := s.sessionDir(name)
 	if _, err := os.Stat(dir); err != nil {

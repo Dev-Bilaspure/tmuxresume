@@ -19,10 +19,11 @@ import (
 const id = "cf935f03-d89f-4570-a838-07eb766d3df5"
 
 type fakeRunner struct {
-	calls  []string
-	base   string
-	panes  int
-	failOn string
+	calls   []string
+	base    string
+	panes   int
+	failOn  string
+	replies map[string][]string
 }
 
 func (f *fakeRunner) Run(args ...string) (string, error) {
@@ -30,6 +31,10 @@ func (f *fakeRunner) Run(args ...string) (string, error) {
 	f.calls = append(f.calls, call)
 	if f.failOn != "" && strings.HasPrefix(call, f.failOn) {
 		return "", errors.New("boom")
+	}
+	if replies := f.replies[args[0]]; len(replies) > 0 {
+		f.replies[args[0]] = replies[1:]
+		return replies[0], nil
 	}
 	pane := fmt.Sprintf("%%%d", f.panes)
 	switch args[0] {
@@ -271,6 +276,72 @@ func TestLayoutSize(t *testing.T) {
 	for _, bad := range []string{"", "nonsense", "a,bxc,0", "a,-5x10,0", "{", `{"V":2}`} {
 		if _, _, ok := layoutSize(bad); ok {
 			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
+func TestReopenWindow(t *testing.T) {
+	r := &fakeRunner{replies: map[string][]string{"list-windows": {"0\n2\n3"}}}
+	w := schema().Windows[1]
+	w.Index = 2
+	focus, err := ReopenWindow(r, "schema", w, Options{DirExists: exists})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.has(t, "new-window -d -t =schema:4 -c /work/api -P -F "+shell.Quote("#{window_index}"+tmux.Sep+"#{pane_id}"), "send-keys -t %0 -l 'npm run dev'")
+	if focus != "%0" {
+		t.Errorf("focus = %s", focus)
+	}
+}
+
+func TestReopenWindowRemovesItOnFailure(t *testing.T) {
+	r := &fakeRunner{failOn: "split-window"}
+	if _, err := ReopenWindow(r, "schema", schema().Windows[0], Options{DirExists: exists, Agents: claude(t, true)}); err == nil {
+		t.Fatal("expected an error")
+	}
+	r.has(t, "kill-window -t %0")
+}
+
+func TestReopenPane(t *testing.T) {
+	w := snapshot.Window{ID: "@1", Name: "code", Layout: "lay", Panes: []snapshot.Pane{
+		{ID: "%1", Cwd: "/a"}, {ID: "%2", Cwd: "/b", Program: snapshot.Program{Kind: snapshot.Command, Command: []string{"htop"}}}, {ID: "%3", Cwd: "/c"},
+	}}
+	r := &fakeRunner{panes: 9, replies: map[string][]string{"list-panes": {"%1\n%3", "%1\n%9\n%3"}}}
+	pane, err := ReopenPane(r, w, 1, Options{DirExists: exists})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pane != "%9" {
+		t.Errorf("pane = %s", pane)
+	}
+	r.has(t, "split-window -d -t %1 -c /b -P -F '#{pane_id}'", "select-layout -t %9 lay", "send-keys -t %9 -l htop", "send-keys -t %9 Enter")
+
+	r = &fakeRunner{panes: 9, replies: map[string][]string{"list-panes": {"%3\n%4", "%9\n%3\n%4"}}}
+	if _, err := ReopenPane(r, w, 0, Options{DirExists: exists}); err != nil {
+		t.Fatal(err)
+	}
+	r.has(t, "split-window -d -t %3 -c /a -P -F '#{pane_id}' -b")
+	if slices.ContainsFunc(r.calls, func(c string) bool { return strings.HasPrefix(c, "select-layout") }) {
+		t.Errorf("changed the layout of a window that has changed since:\n%s", strings.Join(r.calls, "\n"))
+	}
+}
+
+func TestNeighbour(t *testing.T) {
+	panes := []snapshot.Pane{{ID: "%1"}, {ID: "%2"}, {ID: "%3"}, {ID: "%4"}}
+	cases := []struct {
+		i      int
+		open   []string
+		target string
+		before bool
+	}{
+		{1, []string{"%1", "%3", "%4"}, "%1", false},
+		{2, []string{"%1", "%4"}, "%1", false},
+		{0, []string{"%2", "%3"}, "%2", true},
+		{1, []string{"%8", "%9"}, "%9", false},
+	}
+	for _, tc := range cases {
+		if target, before := neighbour(panes, tc.i, tc.open); target != tc.target || before != tc.before {
+			t.Errorf("neighbour(%d, %v) = %s, %v", tc.i, tc.open, target, before)
 		}
 	}
 }

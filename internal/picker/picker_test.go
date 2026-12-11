@@ -91,3 +91,46 @@ func TestFit(t *testing.T) {
 		t.Errorf("size %dx%d", w, h)
 	}
 }
+
+func TestHeadings(t *testing.T) {
+	p := Picker{Prompt: "Pick", Rows: []string{"dev", "web", "api window"}, Headings: map[int]string{2: "Closed recently"}}
+	got := ansi.ReplaceAllString(strings.Join(p.lines(2, 0), "\n"), "")
+	want := strings.Join([]string{
+		" Pick",
+		"  dev        ",
+		"  web        ",
+		"",
+		" Closed recently",
+		"  api window ",
+		" " + footer,
+	}, "\n")
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	if i, ok := p.Run(strings.NewReader("jj\r"), &bytes.Buffer{}); i != 2 || !ok {
+		t.Errorf("picked %d %v", i, ok)
+	}
+	if w, h := p.Size(); w != 35 || h != 7 {
+		t.Errorf("size %dx%d", w, h)
+	}
+}
+
+func TestScrollShowsHeadings(t *testing.T) {
+	p := Picker{Prompt: "Pick", Rows: []string{"a", "b", "c", "d"}, Headings: map[int]string{2: "More"}, Height: 5}
+	top := 0
+	for cur := range 4 {
+		top = p.scroll(cur, top)
+	}
+	if top != 3 {
+		t.Errorf("scrolled to %d going down", top)
+	}
+	if top = p.scroll(2, top); top != 2 {
+		t.Errorf("scrolled to %d at the first row under a heading", top)
+	}
+	if lines := ansi.ReplaceAllString(strings.Join(p.lines(2, top), "\n"), ""); !strings.Contains(lines, "More") {
+		t.Errorf("heading not in view:\n%s", lines)
+	}
+	if top = p.scroll(1, top); top != 1 {
+		t.Errorf("scrolled to %d going back up", top)
+	}
+}

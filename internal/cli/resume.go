@@ -231,21 +231,51 @@ func (a *app) attach(name string, detached bool) error {
 }
 
 func (a *app) pick() error {
-	snaps, err := a.store.List()
+	p, do, err := a.menu()
 	if err != nil {
 		return err
 	}
-	if len(snaps) == 0 {
+	if len(p.Rows) == 0 {
 		return a.list()
 	}
-	i, ok, err := a.choose(sessionPicker(snaps, a.running()))
+	i, ok, err := a.choose(p)
 	if err != nil || !ok {
 		return err
 	}
-	return a.resume(snaps[i].Session, resumeOptions{})
+	return do(i)
+}
+
+// menu offers the saved sessions to resume and, below them, the windows and
+// panes that were closed in running ones.
+func (a *app) menu() (picker.Picker, func(int) error, error) {
+	snaps, err := a.store.List()
+	if err != nil {
+		return picker.Picker{}, nil, err
+	}
+	items, err := a.closed()
+	if err != nil {
+		a.warnf("%v", err)
+	}
+	p := sessionPicker(snaps, a.running())
+	if len(snaps) > 0 && len(items) > 0 {
+		p.Headings = map[int]string{len(snaps): "Closed recently"}
+	}
+	if len(items) > 0 {
+		p.Rows = append(p.Rows, closedRows(items)...)
+	}
+	do := func(i int) error {
+		if i < len(snaps) {
+			return a.resume(snaps[i].Session, resumeOptions{})
+		}
+		return a.reopen(items[i-len(snaps)])
+	}
+	return p, do, nil
 }
 
 func sessionPicker(snaps []snapshot.Snapshot, running map[string]tmux.Session) picker.Picker {
+	if len(snaps) == 0 {
+		return picker.Picker{Prompt: "Reopen which?"}
+	}
 	var b strings.Builder
 	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	for _, s := range snaps {

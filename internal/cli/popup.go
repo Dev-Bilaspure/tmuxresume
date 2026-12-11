@@ -29,11 +29,11 @@ func popupCmd(a *app) *cobra.Command {
 // popup opens the picker in a popup sized to fit it. A failed resume keeps
 // the popup open so the error can be read.
 func (a *app) popup(client string) error {
-	snaps, err := a.store.List()
+	p, _, err := a.menu()
 	if err != nil {
 		return err
 	}
-	if len(snaps) == 0 {
+	if len(p.Rows) == 0 {
 		_, err := a.tmux.Run("display-message", "-c", client, "tmuxresume: no saved sessions yet")
 		return err
 	}
@@ -45,7 +45,7 @@ func (a *app) popup(client string) error {
 	if _, err := fmt.Sscan(size, &cw, &ch); err != nil {
 		return fmt.Errorf("client size %q: %w", size, err)
 	}
-	w, h := sessionPicker(snaps, a.running()).Size()
+	w, h := p.Size()
 	_, err = a.tmux.Wait("display-popup", "-c", client, "-EE",
 		"-w", strconv.Itoa(min(w+2, cw)), "-h", strconv.Itoa(min(h+2, ch)), a.command())
 	return err

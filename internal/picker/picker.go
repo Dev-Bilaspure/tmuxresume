@@ -4,19 +4,27 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
 
 const footer = "↑↓ move  enter select  esc cancel"
 
-// Picker asks the user to choose one of Rows. Width and Height are the
-// terminal's size; zero means unknown.
+// Picker asks the user to choose one of Rows. Headings are shown above the
+// row of the same index. Width and Height are the terminal's size; zero
+// means unknown.
 type Picker struct {
-	Prompt string
-	Rows   []string
-	Width  int
-	Height int
+	Prompt   string
+	Rows     []string
+	Headings map[int]string
+	Width    int
+	Height   int
+}
+
+type entry struct {
+	text string
+	row  int
 }
 
 // Run draws the picker on out and reads keys from in, a terminal in raw mode.
@@ -40,8 +48,7 @@ func (p Picker) Run(in io.Reader, out io.Writer) (int, bool) {
 		case cancel:
 			return 0, false
 		}
-		top = min(top, cur)
-		top = max(top, cur-p.visible()+1)
+		top = p.scroll(cur, top)
 	}
 }
 
@@ -51,12 +58,45 @@ func (p Picker) Size() (w, h int) {
 	for _, r := range p.Rows {
 		w = max(w, width(r)+4)
 	}
-	return w, len(p.Rows) + 2
+	for _, h := range p.Headings {
+		w = max(w, width(h)+2)
+	}
+	return w, len(p.body()) + 2
+}
+
+// body is what goes between the prompt and the footer: the rows, with their
+// headings. Headings have a row of -1.
+func (p Picker) body() []entry {
+	var body []entry
+	for i, r := range p.Rows {
+		if h, ok := p.Headings[i]; ok {
+			if i > 0 {
+				body = append(body, entry{"", -1})
+			}
+			body = append(body, entry{h, -1})
+		}
+		body = append(body, entry{r, i})
+	}
+	return body
+}
+
+// scroll returns the first line to show so that row cur, and the heading
+// above it, are in view.
+func (p Picker) scroll(cur, top int) int {
+	at := slices.IndexFunc(p.body(), func(e entry) bool { return e.row == cur })
+	if at < 0 {
+		return 0
+	}
+	first := at
+	if _, ok := p.Headings[cur]; ok {
+		first -= min(cur, 1) + 1
+	}
+	return max(min(top, first), at-p.visible()+1)
 }
 
 func (p Picker) visible() int {
 	if p.Height <= 2 {
-		return max(len(p.Rows), 1)
+		return max(len(p.body()), 1)
 	}
 	return p.Height - 2
 }
@@ -66,11 +106,16 @@ func (p Picker) lines(cur, top int) []string {
 	for _, r := range p.Rows {
 		rowWidth = max(rowWidth, width(r))
 	}
-	end := min(top+p.visible(), len(p.Rows))
+	body := p.body()
+	end := min(top+p.visible(), len(body))
 	lines := []string{" " + p.Prompt}
-	for i := top; i < end; i++ {
-		row := " " + p.Rows[i] + strings.Repeat(" ", rowWidth-width(p.Rows[i])) + " "
-		if i == cur {
+	for _, e := range body[top:end] {
+		if e.row < 0 {
+			lines = append(lines, strings.TrimRight(p.fit(" "+e.text, 0), " "))
+			continue
+		}
+		row := " " + e.text + strings.Repeat(" ", rowWidth-width(e.text)) + " "
+		if e.row == cur {
 			row = "\x1b[7m" + p.fit(row, 1) + "\x1b[0m"
 		} else {
 			row = p.fit(row, 1)
@@ -78,7 +123,7 @@ func (p Picker) lines(cur, top int) []string {
 		lines = append(lines, " "+row)
 	}
 	hint := footer
-	if top > 0 || end < len(p.Rows) {
+	if top > 0 || end < len(body) {
 		hint += fmt.Sprintf("  %d/%d", cur+1, len(p.Rows))
 	}
 	lines = append(lines, " \x1b[2m"+p.fit(hint, 1)+"\x1b[0m")

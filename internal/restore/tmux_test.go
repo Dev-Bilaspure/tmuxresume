@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ func startServer(t *testing.T) tmux.Client {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not installed")
 	}
-	c := tmux.Client{Name: fmt.Sprintf("tmuxresume-test-%d", os.Getpid())}
+	c := tmux.Client{Name: fmt.Sprintf("tmuxresume-test-%d-%s", os.Getpid(), t.Name())}
 	cmd := exec.Command("tmux", c.Args("-f", "/dev/null", "new-session", "-d", "-s", "boot")...)
 	cmd.Env = append(os.Environ(), "SHELL=/bin/sh")
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -148,4 +149,83 @@ func waitFor(t *testing.T, check func() (bool, string)) {
 		}
 	}
 	t.Errorf("condition not met in time; last state:\n%s", state)
+}
+
+func TestReopenInTmux(t *testing.T) {
+	c := startServer(t)
+	a, b, d := dir(t), dir(t), dir(t)
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := c.Run(args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	run("new-session", "-d", "-s", "src", "-x", "160", "-y", "40", "-n", "code", "-c", a)
+	run("split-window", "-h", "-t", "=src:0", "-c", b)
+	run("split-window", "-v", "-t", "=src:0.0", "-c", d)
+	run("new-window", "-t", "=src:3", "-n", "logs", "-c", b, "sleep 300")
+	run("split-window", "-t", "=src:3", "-c", d)
+	settled := func() snapshot.Snapshot {
+		t.Helper()
+		var s snapshot.Snapshot
+		waitFor(t, func() (bool, string) {
+			s = snapshotOf(t, c, "src", nil)
+			return len(s.Windows) == 2 && s.Windows[0].Panes[1].Cwd == d && s.Windows[1].Panes[1].Cwd == d, fmt.Sprintf("%+v", s)
+		})
+		return s
+	}
+	saved := settled()
+	code, logs := saved.Windows[0], saved.Windows[1]
+
+	run("kill-window", "-t", "=src:3")
+	run("kill-pane", "-t", code.Panes[1].ID)
+	o := Options{Agents: []agent.Agent{}, PromptWait: time.Second}
+
+	pane, err := ReopenPane(c, code, 1, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	focus, err := ReopenWindow(c, "src", logs, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := settled()
+	if len(now.Windows) != 2 {
+		t.Fatalf("got %d windows, want 2", len(now.Windows))
+	}
+	w := now.Windows[0]
+	if w.Panes[1].ID != pane || w.Panes[1].Cwd != d || geometry(w.Layout) != geometry(code.Layout) {
+		t.Errorf("pane came back as %+v in %s, want %s in %s", w.Panes[1], w.Layout, d, code.Layout)
+	}
+	w = now.Windows[1]
+	if w.Index != 3 || w.Name != "logs" || len(w.Panes) != 2 || w.Panes[1].Cwd != d || geometry(w.Layout) != geometry(logs.Layout) {
+		t.Errorf("window came back as %+v, want %+v", w, logs)
+	}
+	if !slices.ContainsFunc(w.Panes, func(p snapshot.Pane) bool { return p.ID == focus }) {
+		t.Errorf("focus %s is not in the reopened window", focus)
+	}
+	waitFor(t, func() (bool, string) {
+		out := run("capture-pane", "-p", "-t", w.Panes[0].ID)
+		return strings.Contains(out, "sleep 300"), out
+	})
+
+	run("new-window", "-t", "=src:4")
+	run("kill-window", "-t", "=src:3")
+	if _, err := ReopenWindow(c, "src", logs, o); err != nil {
+		t.Fatal(err)
+	}
+	if out := run("list-windows", "-t", "=src", "-F", "#{window_index}:#{window_name}"); !strings.Contains(out, "3:logs") {
+		t.Errorf("windows = %s", out)
+	}
+	run("kill-window", "-t", "=src:3")
+	run("new-window", "-t", "=src:3")
+	if _, err := ReopenWindow(c, "src", logs, o); err != nil {
+		t.Fatal(err)
+	}
+	if out := run("list-windows", "-t", "=src", "-F", "#{window_index}:#{window_name}"); !strings.Contains(out, "5:logs") {
+		t.Errorf("windows = %s", out)
+	}
 }
