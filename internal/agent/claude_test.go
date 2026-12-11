@@ -18,13 +18,17 @@ func TestRunning(t *testing.T) {
 	write(t, filepath.Join(dir, "sessions", "100.json"), `{"pid":100,"sessionId":"`+id+`","cwd":"/work","name":"auth-service","status":"busy"}`)
 	write(t, filepath.Join(dir, "sessions", "101.json"), `{"pid":101,"sessionId":"not-a-uuid"}`)
 	write(t, filepath.Join(dir, "sessions", "102.json"), `garbage`)
+	write(t, filepath.Join(dir, "sessions", "103.json"), `{"pid":103,"sessionId":"`+id+`","name":"work-a1","nameSource":"derived"}`)
 
 	got, err := RunningClaude(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[int]ClaudeSession{100: {PID: 100, ID: id, Name: "auth-service", Cwd: "/work"}}
-	if len(got) != 1 || got[100] != want[100] {
+	want := map[int]ClaudeSession{
+		100: {PID: 100, ID: id, Name: "auth-service", Cwd: "/work"},
+		103: {PID: 103, ID: id, NameSource: "derived"},
+	}
+	if len(got) != 2 || got[100] != want[100] || got[103] != want[103] {
 		t.Errorf("got %+v", got)
 	}
 }
@@ -97,6 +101,8 @@ func TestCarriedFlags(t *testing.T) {
 func TestFind(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "sessions", "20.json"), `{"pid":20,"sessionId":"`+id+`","cwd":"/work","name":"auth-service"}`)
+	write(t, filepath.Join(dir, "sessions", "50.json"), `{"pid":50,"sessionId":"00000000-0000-0000-0000-000000000000","cwd":"/work"}`)
+	write(t, filepath.Join(dir, "projects", "-work", id+".jsonl"), "{}")
 	c := LoadClaude(dir)
 
 	s, cwd, ok := c.Find(Pane{Procs: []Process{{PID: 10, Args: []string{"zsh"}}, {PID: 20, Args: []string{"claude", "--model", "opus"}}}})
@@ -108,6 +114,11 @@ func TestFind(t *testing.T) {
 	s, _, ok = c.Find(Pane{Procs: []Process{{PID: 30, Args: []string{"caffeinate", "-i"}}, {PID: 31, Args: []string{"claude", "-r", id}}}})
 	if !ok || s.ID != id {
 		t.Errorf("from argv: %+v %v", s, ok)
+	}
+
+	s, _, ok = c.Find(Pane{Procs: []Process{{PID: 50, Args: []string{"claude"}}}})
+	if !ok || !s.New {
+		t.Errorf("claude without a conversation yet: %+v %v", s, ok)
 	}
 
 	if _, _, ok := c.Find(Pane{Procs: []Process{{PID: 40, Args: []string{"vim", "claude"}}}}); ok {
@@ -128,6 +139,11 @@ func TestResume(t *testing.T) {
 	args, note = c.Resume(snapshot.AgentSession{Tool: "claude", ID: "00000000-0000-0000-0000-000000000000", Name: "gone"})
 	if !slices.Equal(args, []string{"claude", "--resume"}) || !strings.Contains(note, "gone") {
 		t.Errorf("missing transcript: %q, %q", args, note)
+	}
+
+	args, note = c.Resume(snapshot.AgentSession{Tool: "claude", ID: "00000000-0000-0000-0000-000000000000", New: true, Flags: []string{"--model", "opus"}})
+	if !slices.Equal(args, []string{"claude", "--model", "opus"}) || note != "" {
+		t.Errorf("new conversation: %q, %q", args, note)
 	}
 
 	args, _ = c.Resume(snapshot.AgentSession{Tool: "claude", ID: "$(rm -rf ~)", Flags: []string{"--model", "opus", "--print", "-p", "--evil"}})
