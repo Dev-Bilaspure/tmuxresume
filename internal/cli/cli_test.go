@@ -600,7 +600,7 @@ func TestCompletion(t *testing.T) {
 	t.Setenv("TMUX", "")
 	t.Setenv("TMUXRESUME_HOME", state)
 	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
-	sockets := t.TempDir()
+	sockets := socketDir(t)
 	t.Setenv("TMUX_TMPDIR", sockets)
 
 	save := func(socket, name string, windows int, at time.Time) {
@@ -687,7 +687,7 @@ func TestCompletionWithTmux(t *testing.T) {
 	}
 	state := t.TempDir()
 	t.Setenv("TMUX", "")
-	t.Setenv("TMUX_TMPDIR", t.TempDir())
+	t.Setenv("TMUX_TMPDIR", socketDir(t))
 	t.Setenv("TMUXRESUME_HOME", state)
 	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
 	if err := os.WriteFile(filepath.Join(state, "config.toml"), []byte(`ignore = ["scratch"]`+"\n"), 0o600); err != nil {
@@ -746,4 +746,16 @@ func TestCompletionWithTmux(t *testing.T) {
 	if err := root.Execute(); err != nil || !strings.Contains(out.String(), sock+"\ttmux server") {
 		t.Errorf("sockets: %v %q", err, out.String())
 	}
+}
+
+// socketDir is a directory for tmux sockets. t.TempDir is too deep on macOS,
+// where a socket path can't be longer than 104 bytes.
+func socketDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "tr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
 }
