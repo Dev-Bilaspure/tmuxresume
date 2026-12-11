@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
 )
@@ -32,7 +33,7 @@ func fakeOpenCode(queries *int) *OpenCode {
 	}}
 }
 
-func TestIsOpenCode(t *testing.T) {
+func TestOpenCodeRuns(t *testing.T) {
 	yes := [][]string{
 		{"opencode"},
 		{"/usr/local/lib/node_modules/opencode-ai/bin/opencode.exe", "-m", "anthropic/sonnet"},
@@ -47,13 +48,13 @@ func TestIsOpenCode(t *testing.T) {
 		nil,
 	}
 	for _, args := range yes {
-		if !isOpenCode(args) {
-			t.Errorf("isOpenCode(%q) = false", args)
+		if !(&OpenCode{}).Runs(args) {
+			t.Errorf("Runs(%q) = false", args)
 		}
 	}
 	for _, args := range no {
-		if isOpenCode(args) {
-			t.Errorf("isOpenCode(%q) = true", args)
+		if (&OpenCode{}).Runs(args) {
+			t.Errorf("Runs(%q) = true", args)
 		}
 	}
 }
@@ -62,7 +63,7 @@ func TestOpenCodeFind(t *testing.T) {
 	queries := 0
 	o := fakeOpenCode(&queries)
 	pane := func(title, cwd string, args ...string) Pane {
-		return Pane{Procs: []Process{{PID: 1, Args: []string{"zsh"}}, {PID: 2, Args: append([]string{"opencode"}, args...)}}, Title: title, Cwd: cwd}
+		return Pane{Procs: []Process{{PID: 2, Args: append([]string{"opencode"}, args...)}}, Title: title, Cwd: cwd}
 	}
 	tests := []struct {
 		name string
@@ -110,8 +111,24 @@ func TestOpenCodeFind(t *testing.T) {
 	if queries != 1 {
 		t.Errorf("read the database %d times, want once", queries)
 	}
-	if _, _, ok := o.Find(Pane{Procs: []Process{{Args: []string{"opencode", "run", "hi"}}}}); ok {
-		t.Error("found a one-shot opencode run")
+}
+
+func TestOpenCodeFindsNewSessionsWithAKnownTitle(t *testing.T) {
+	queries := 0
+	o := fakeOpenCode(&queries)
+	pane := Pane{Procs: []Process{{Args: []string{"opencode"}}}, Title: "OC | Fix the login bug", Cwd: "/work/api"}
+	if s, _, _ := o.Find(pane); s.ID != alphaID {
+		t.Fatalf("got %+v", s)
+	}
+	newer := "ses_d9b5591f8ffedsTS5Zr8EVY8Xi"
+	query := o.Query
+	o.Query = func(bin, sql string) ([]byte, error) {
+		out, err := query(bin, sql)
+		return []byte(strings.Replace(string(out), "]", `,{"id":"`+newer+`","title":"Fix the login bug","directory":"/work/api","time_updated":900}]`, 1)), err
+	}
+	o.loaded = o.loaded.Add(-time.Minute)
+	if s, _, _ := o.Find(pane); s.ID != newer {
+		t.Errorf("a new session with a title already seen was missed: %+v", s)
 	}
 }
 

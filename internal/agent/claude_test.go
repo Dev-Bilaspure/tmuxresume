@@ -55,7 +55,7 @@ func TestTranscriptExists(t *testing.T) {
 	}
 }
 
-func TestIsClaude(t *testing.T) {
+func TestClaudeRuns(t *testing.T) {
 	cases := []struct {
 		args []string
 		want bool
@@ -63,13 +63,18 @@ func TestIsClaude(t *testing.T) {
 		{[]string{"claude"}, true},
 		{[]string{"/Users/me/.local/bin/claude", "--model", "opus"}, true},
 		{[]string{"node", "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"}, true},
+		{[]string{"node", "/usr/local/bin/claude", "--resume"}, true},
+		{[]string{"claude", "fix the flaky test"}, true},
+		{[]string{"claude", "-p", "summarize this"}, false},
+		{[]string{"claude", "--model", "opus", "--print", "hi"}, false},
+		{[]string{"claude", "mcp", "serve"}, false},
 		{[]string{"vim", "claude"}, false},
 		{[]string{"node", "server.js"}, false},
 		{nil, false},
 	}
 	for _, tc := range cases {
-		if got := isClaude(tc.args); got != tc.want {
-			t.Errorf("isClaude(%q) = %v", tc.args, got)
+		if got := (&Claude{}).Runs(tc.args); got != tc.want {
+			t.Errorf("Runs(%q) = %v", tc.args, got)
 		}
 	}
 }
@@ -90,9 +95,12 @@ func TestSessionIDFromArgs(t *testing.T) {
 }
 
 func TestCarriedFlags(t *testing.T) {
-	args := []string{"claude", "--model", "opus", "-r", id, "--dangerously-skip-permissions", "--effort=high", "fix the bug", "--print"}
+	args := []string{
+		"claude", "--model", "opus", "-r", id, "--dangerously-skip-permissions", "--effort=high", "fix the bug", "--print",
+		"--settings", `{"hooks":{}}`, "--mcp-config=./mcp.json", "--mcp-config= {\"mcpServers\":{}}",
+	}
 	got := carriedFlags(args)
-	want := []string{"--model", "opus", "--dangerously-skip-permissions", "--effort=high"}
+	want := []string{"--model", "opus", "--dangerously-skip-permissions", "--effort=high", "--mcp-config=./mcp.json"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}
@@ -105,13 +113,13 @@ func TestFind(t *testing.T) {
 	write(t, filepath.Join(dir, "projects", "-work", id+".jsonl"), "{}")
 	c := LoadClaude(dir)
 
-	s, cwd, ok := c.Find(Pane{Procs: []Process{{PID: 10, Args: []string{"zsh"}}, {PID: 20, Args: []string{"claude", "--model", "opus"}}}})
+	s, cwd, ok := c.Find(Pane{Procs: []Process{{PID: 20, Args: []string{"claude", "--model", "opus"}}}})
 	want := snapshot.AgentSession{Tool: "claude", ID: id, Name: "auth-service", Flags: []string{"--model", "opus"}}
 	if !ok || cwd != "/work" || !reflect.DeepEqual(s, want) {
 		t.Errorf("from session file: %+v %q %v", s, cwd, ok)
 	}
 
-	s, _, ok = c.Find(Pane{Procs: []Process{{PID: 30, Args: []string{"caffeinate", "-i"}}, {PID: 31, Args: []string{"claude", "-r", id}}}})
+	s, _, ok = c.Find(Pane{Procs: []Process{{PID: 31, Args: []string{"claude", "-r", id}}}})
 	if !ok || s.ID != id {
 		t.Errorf("from argv: %+v %v", s, ok)
 	}
@@ -121,8 +129,9 @@ func TestFind(t *testing.T) {
 		t.Errorf("claude without a conversation yet: %+v %v", s, ok)
 	}
 
-	if _, _, ok := c.Find(Pane{Procs: []Process{{PID: 40, Args: []string{"vim", "claude"}}}}); ok {
-		t.Error("found claude in vim")
+	write(t, filepath.Join(dir, "sessions", "60.json"), `{"pid":60,"sessionId":"`+id+`","cwd":"/work","kind":"sdk"}`)
+	if s, _, _ := LoadClaude(dir).Find(Pane{Procs: []Process{{PID: 60, Args: []string{"claude"}}}}); s.ID != "" {
+		t.Errorf("used the session file of a non-interactive claude: %+v", s)
 	}
 }
 

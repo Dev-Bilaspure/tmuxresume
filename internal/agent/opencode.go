@@ -46,8 +46,8 @@ func queryOpenCode(bin, sql string) ([]byte, error) {
 	return exec.CommandContext(ctx, bin, "db", "--pure", "--format", "json", sql).Output()
 }
 
-// openCodeReload limits how often an unknown title sends tmuxresume back to
-// the database.
+// openCodeReload is how long the sessions read from the database are used
+// before they are read again.
 const openCodeReload = 30 * time.Second
 
 const openCodeFresh = "OpenCode"
@@ -56,12 +56,19 @@ var openCodeID = regexp.MustCompile(`^ses_[0-9A-Za-z]{8,64}$`)
 
 func (o *OpenCode) Name() string { return "opencode" }
 
-func (o *OpenCode) Find(pane Pane) (snapshot.AgentSession, string, bool) {
-	i := slices.IndexFunc(pane.Procs, func(p Process) bool { return isOpenCode(p.Args) })
-	if i < 0 {
-		return snapshot.AgentSession{}, "", false
+func (o *OpenCode) Runs(args []string) bool {
+	if len(args) == 0 {
+		return false
 	}
-	args := pane.Procs[i].Args
+	if name := filepath.Base(args[0]); name != "opencode" && name != "opencode.exe" {
+		return false
+	}
+	w := words(args[1:], slices.Concat(openCodeValueFlags, openCodeOtherValue))
+	return len(w) == 0 || !slices.Contains(openCodeOneShot, w[0])
+}
+
+func (o *OpenCode) Find(pane Pane) (snapshot.AgentSession, string, bool) {
+	args := pane.Procs[0].Args
 	s := snapshot.AgentSession{Tool: "opencode", Flags: openCodeFlags(args)}
 	if pane.Title == openCodeFresh {
 		s.New = true
@@ -93,34 +100,30 @@ func (o *OpenCode) Resume(s snapshot.AgentSession) ([]string, string) {
 
 // match finds the session a pane title names. OpenCode cuts long titles
 // short, so the title only has to start the same way. Among several matches,
-// sessions in the pane's directory win, then the most recent one.
+// an exact one wins, then sessions in the pane's directory, then the most
+// recent one.
 func (o *OpenCode) match(bin, title, cwd string) (openCodeSession, bool) {
 	want := normalize(strings.TrimSuffix(title, "_"))
 	if want == "" {
 		return openCodeSession{}, false
 	}
-	find := func() []openCodeSession {
-		var found []openCodeSession
-		for _, s := range o.sessions {
-			if strings.HasPrefix(normalize(s.Title), want) {
-				found = append(found, s)
-			}
-		}
-		return found
-	}
-
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	found := find()
-	if len(found) == 0 && time.Since(o.loaded) > openCodeReload {
+	if time.Since(o.loaded) > openCodeReload {
 		o.load(bin)
-		found = find()
+	}
+	var found []openCodeSession
+	for _, s := range o.sessions {
+		if strings.HasPrefix(normalize(s.Title), want) {
+			found = append(found, s)
+		}
 	}
 	if len(found) == 0 {
 		return openCodeSession{}, false
 	}
 	return slices.MaxFunc(found, func(a, b openCodeSession) int {
-		return cmp.Or(compareBool(a.Dir == cwd, b.Dir == cwd), cmp.Compare(a.Updated, b.Updated))
+		exact := compareBool(normalize(a.Title) == want, normalize(b.Title) == want)
+		return cmp.Or(exact, compareBool(a.Dir == cwd, b.Dir == cwd), cmp.Compare(a.Updated, b.Updated))
 	}), true
 }
 
@@ -171,32 +174,6 @@ var (
 	openCodeOtherValue = []string{"-s", "--session", "--prompt", "--port", "--hostname", "--log-level", "--cors", "--mdns-domain", "--replay-limit"}
 )
 
-func isOpenCode(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	if name := filepath.Base(args[0]); name != "opencode" && name != "opencode.exe" {
-		return false
-	}
-	words := openCodeWords(args[1:])
-	return len(words) == 0 || !slices.Contains(openCodeOneShot, words[0])
-}
-
-func openCodeWords(args []string) []string {
-	var words []string
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		switch {
-		case !strings.HasPrefix(a, "-"):
-			words = append(words, a)
-		case strings.Contains(a, "="):
-		case slices.Contains(openCodeValueFlags, a) || slices.Contains(openCodeOtherValue, a):
-			i++
-		}
-	}
-	return words
-}
-
 func openCodeIDFromArgs(args []string) string {
 	for i := 1; i < len(args); i++ {
 		name, value, hasValue := strings.Cut(args[i], "=")
@@ -213,21 +190,9 @@ func openCodeIDFromArgs(args []string) string {
 	return ""
 }
 
-// openCodeFlags keeps the flags worth bringing to the resumed session. It
-// also runs on restore, so an edited snapshot can't add others.
 func openCodeFlags(args []string) []string {
-	var kept []string
-	for i := 1; i < len(args); i++ {
-		name, _, hasValue := strings.Cut(args[i], "=")
-		switch {
-		case slices.Contains(openCodeBoolFlags, name):
-			kept = append(kept, args[i])
-		case slices.Contains(openCodeValueFlags, name) && hasValue:
-			kept = append(kept, args[i])
-		case slices.Contains(openCodeValueFlags, name) && i+1 < len(args):
-			kept = append(kept, args[i], args[i+1])
-			i++
-		}
+	if len(args) == 0 {
+		return nil
 	}
-	return kept
+	return keepFlags(args[1:], openCodeBoolFlags, openCodeValueFlags)
 }
