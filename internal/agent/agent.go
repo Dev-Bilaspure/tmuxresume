@@ -32,7 +32,7 @@ type Agent interface {
 }
 
 func Load() []Agent {
-	return []Agent{LoadClaude(ClaudeConfigDir()), &Codex{Dir: CodexHome()}}
+	return []Agent{LoadClaude(ClaudeConfigDir()), &Codex{Dir: CodexHome()}, openCode}
 }
 
 func Lookup(agents []Agent, name string) Agent {
