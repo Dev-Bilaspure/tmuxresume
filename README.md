@@ -95,11 +95,16 @@ happens). Popups need tmux 3.2 or newer.
 | A shell                    | directory                     | a fresh shell in that directory                |
 | Claude Code                | session id, name, key flags   | `claude --resume <id>` in the session's directory |
 | Codex                      | thread id, name, key flags    | `codex resume <id>` in the thread's directory  |
-| Anything else (`npm run dev`, `ssh`, `htop`) | the command line | typed into the pane, not run; press Enter      |
+| An editor, pager or monitor (`vim`, `less`, `htop`, `tail -f`) | the command line | started again |
+| Anything else (`npm run dev`, `ssh`)         | the command line | typed into the pane, not run; press Enter      |
 
-Commands are typed but not executed by default because re-running an
-arbitrary command after a reboot is rarely what you want. List the ones that
-are safe to start automatically in the config (see below).
+Programs that only show something when they start are started again: `vi`,
+`vim`, `nvim`, `view`, `nano`, `hx`, `less`, `more`, `man`, `tail`, `top`,
+`htop`, `btop`, `tig` and `lazygit`, unless the command line has an option
+that runs commands or writes files, such as `vim -c` or `less -o`. Anything
+else is typed but not run, because re-running an arbitrary command after a
+reboot is rarely what you want. List the commands that are safe to start
+in the config (see below).
 
 Claude Code sessions are resumed by id rather than by name, since names can
 change and two sessions can share one. If the conversation has since been
@@ -168,8 +173,8 @@ grace = "15s"     # how long a removal must last before it's saved
 history = 20      # older snapshots kept per session
 
 [restore]
-on_start = false                             # bring sessions back when tmux starts
-run = ["htop", "npm run dev", "tail -f *"]   # commands to start instead of just typing
+on_start = false                    # bring sessions back when tmux starts
+run = ["npm run dev", "make watch"]  # commands to start instead of just typing
 
 [picker]
 key = "R"   # prefix + key opens the session picker; "" for none
