@@ -25,11 +25,12 @@ func parseProcArgs(b []byte) (args, env []string, err error) {
 		if end < 0 {
 			end = len(b)
 		}
-		if len(args) < argc {
+		switch {
+		case len(args) < argc:
 			args = append(args, string(b[:end]))
-		} else if end == 0 {
-			break
-		} else {
+		case end == 0:
+			return args, env, nil
+		default:
 			env = append(env, string(b[:end]))
 		}
 		b = b[min(end+1, len(b)):]
