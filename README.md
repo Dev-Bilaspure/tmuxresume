@@ -129,7 +129,9 @@ Programs that only show something when they start are started again: `vi`,
 that runs commands or writes files, such as `vim -c` or `less -o`. Anything
 else is typed but not run, because re-running an arbitrary command after a
 reboot is rarely what you want. List the commands that are safe to start
-in the config (see below).
+in the config (see below). Commands come back the way you typed them: a tool
+that runs through an interpreter, such as `pnpm dev` or a Python CLI, is saved
+by its name rather than as `node /…/bin/pnpm dev`.
 
 Claude Code sessions are resumed by id rather than by name, since names can
 change and two sessions can share one. If the conversation has since been
