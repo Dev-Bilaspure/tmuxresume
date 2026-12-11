@@ -1,3 +1,4 @@
 dist/
 /tmuxresume
 coverage.out
+completions/

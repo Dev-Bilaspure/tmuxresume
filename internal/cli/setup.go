@@ -23,9 +23,10 @@ func initCmd(a *app) *cobra.Command {
 	var yes bool
 	var file string
 	cmd := &cobra.Command{
-		Use:   "init",
-		Short: "Start recording: add the watcher to tmux.conf and start it now",
-		Args:  cobra.NoArgs,
+		Use:               "init",
+		Short:             "Start recording: add the watcher to tmux.conf and start it now",
+		Args:              cobra.NoArgs,
+		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(*cobra.Command, []string) error {
 			return a.init(file, yes)
 		},
@@ -158,9 +159,10 @@ func withWatchLine(conf string) string {
 
 func doctorCmd(a *app) *cobra.Command {
 	return &cobra.Command{
-		Use:   "doctor",
-		Short: "Check that recording works",
-		Args:  cobra.NoArgs,
+		Use:               "doctor",
+		Short:             "Check that recording works",
+		Args:              cobra.NoArgs,
+		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(*cobra.Command, []string) error {
 			a.doctor()
 			return nil

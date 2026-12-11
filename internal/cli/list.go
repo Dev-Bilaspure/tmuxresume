@@ -18,11 +18,12 @@ import (
 
 func lsCmd(a *app) *cobra.Command {
 	return &cobra.Command{
-		Use:     "ls",
-		Aliases: []string{"list"},
-		Short:   "List saved sessions",
-		Args:    cobra.NoArgs,
-		RunE:    func(*cobra.Command, []string) error { return a.list() },
+		Use:               "ls",
+		Aliases:           []string{"list"},
+		Short:             "List saved sessions",
+		Args:              cobra.NoArgs,
+		ValidArgsFunction: cobra.NoFileCompletions,
+		RunE:              func(*cobra.Command, []string) error { return a.list() },
 	}
 }
 
@@ -65,7 +66,7 @@ func showCmd(a *app) *cobra.Command {
 		Use:               "show <session>",
 		Short:             "Show what a saved session contains",
 		Args:              cobra.ExactArgs(1),
-		ValidArgsFunction: a.completeSaved,
+		ValidArgsFunction: a.complete(savedSessions, false),
 		RunE: func(_ *cobra.Command, args []string) error {
 			snap, err := a.load(args[0], id)
 			if err != nil {
@@ -75,6 +76,7 @@ func showCmd(a *app) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&id, "snapshot", "", "show an older snapshot (see tmuxresume history)")
+	_ = cmd.RegisterFlagCompletionFunc("snapshot", a.completeSnapshots)
 	return cmd
 }
 
@@ -141,7 +143,7 @@ func historyCmd(a *app) *cobra.Command {
 		Use:               "history <session>",
 		Short:             "List older snapshots of a session",
 		Args:              cobra.ExactArgs(1),
-		ValidArgsFunction: a.completeSaved,
+		ValidArgsFunction: a.complete(savedSessions, false),
 		RunE: func(_ *cobra.Command, args []string) error {
 			entries, err := a.store.History(args[0])
 			if err != nil {

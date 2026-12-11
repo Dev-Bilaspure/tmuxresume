@@ -18,9 +18,10 @@ import (
 
 func saveCmd(a *app) *cobra.Command {
 	return &cobra.Command{
-		Use:   "save [session...]",
-		Short: "Save sessions right now",
-		Long:  "Save the named sessions, or every tracked session, right now instead of waiting for the watcher.",
+		Use:               "save [session...]",
+		ValidArgsFunction: a.complete(runningSessions, true),
+		Short:             "Save sessions right now",
+		Long:              "Save the named sessions, or every tracked session, right now instead of waiting for the watcher.",
 		RunE: func(_ *cobra.Command, args []string) error {
 			return a.save(args)
 		},
@@ -71,7 +72,7 @@ func forgetCmd(a *app) *cobra.Command {
 		Use:               "forget <session...>",
 		Short:             "Delete saved sessions and their history",
 		Args:              cobra.MinimumNArgs(1),
-		ValidArgsFunction: a.completeSaved,
+		ValidArgsFunction: a.complete(savedSessions, true),
 		RunE: func(_ *cobra.Command, args []string) error {
 			for _, name := range args {
 				if err := a.store.Forget(name); errors.Is(err, store.ErrNotFound) {
@@ -90,14 +91,15 @@ func forgetCmd(a *app) *cobra.Command {
 }
 
 func trackCmd(a *app, track bool) *cobra.Command {
-	use, short := "track <session...>", "Record only these sessions (plus any already tracked)"
+	use, short, sessions := "track <session...>", "Record only these sessions (plus any already tracked)", runningSessions
 	if !track {
-		use, short = "untrack <session...>", "Stop recording these sessions"
+		use, short, sessions = "untrack <session...>", "Stop recording these sessions", anySessions
 	}
 	return &cobra.Command{
-		Use:   use,
-		Short: short,
-		Args:  cobra.MinimumNArgs(1),
+		Use:               use,
+		Short:             short,
+		ValidArgsFunction: a.complete(sessions, true),
+		Args:              cobra.MinimumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return a.setTracking(args, track)
 		},

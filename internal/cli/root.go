@@ -46,26 +46,10 @@ func newRoot(a *app, version string) *cobra.Command {
 	}
 	root.PersistentFlags().StringVarP(&socketName, "socket-name", "L", "", "tmux socket name, as in tmux -L")
 	root.PersistentFlags().StringVarP(&socketPath, "socket-path", "S", "", "tmux socket path, as in tmux -S")
+	_ = root.RegisterFlagCompletionFunc("socket-name", completeSockets)
 	root.AddCommand(
 		lsCmd(a), showCmd(a), resumeCmd(a), reopenCmd(a), saveCmd(a), historyCmd(a), forgetCmd(a),
 		trackCmd(a, true), trackCmd(a, false), importCmd(a), initCmd(a), doctorCmd(a), watchCmd(a), popupCmd(a), startPaneCmd(a),
 	)
 	return root
-}
-
-func (a *app) completeSaved(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
-	if len(args) > 0 && cmd.Name() != "forget" {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
-	if a.store.Dir == "" {
-		if err := a.setup("", ""); err != nil {
-			return nil, cobra.ShellCompDirectiveError
-		}
-	}
-	snaps, _ := a.store.List()
-	var names []string
-	for _, s := range snaps {
-		names = append(names, s.Session)
-	}
-	return names, cobra.ShellCompDirectiveNoFileComp
 }
