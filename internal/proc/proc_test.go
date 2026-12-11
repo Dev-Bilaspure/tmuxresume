@@ -79,3 +79,13 @@ func TestLoadFindsSelf(t *testing.T) {
 		t.Error("no args for own process")
 	}
 }
+
+func TestTableSurvivesALoop(t *testing.T) {
+	table := NewTable([]Entry{{PID: 2, PPID: 3, Name: "a"}, {PID: 3, PPID: 2, Name: "b"}}, func(int) ([]string, error) { return nil, nil })
+	if got := table.Descendants(2); len(got) != 1 || got[0] != 3 {
+		t.Errorf("descendants %v", got)
+	}
+	if table.Name(99) != "" || table.Args(99) != nil {
+		t.Error("an unknown process has a name")
+	}
+}

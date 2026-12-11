@@ -131,9 +131,14 @@ func (c Capturer) foreground(p tmux.Pane) (fg, typed int) {
 	for _, k := range kids {
 		queue = append(queue, step{k, k})
 	}
+	seen := map[int]bool{p.PID: true}
 	for len(queue) > 0 {
 		s := queue[0]
 		queue = queue[1:]
+		if seen[s.pid] {
+			continue
+		}
+		seen[s.pid] = true
 		if sameProgram(c.Procs.Name(s.pid), p.Command) {
 			return s.pid, s.typed
 		}
