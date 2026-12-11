@@ -35,6 +35,8 @@ func procs() *proc.Table {
 		102: {"nvim", "main.go"},
 		110: {"nvim", "notes.md"},
 		111: {"nvim", "--embed", "notes.md"},
+		121: {"bash"},
+		122: {"/opt/bin/typescript-language-server", "--stdio"},
 	}
 	return proc.NewTable([]proc.Entry{
 		{PID: 10, PPID: 1, Name: "-zsh"},
@@ -63,6 +65,9 @@ func procs() *proc.Table {
 		{PID: 102, PPID: 101, Name: "nvim"},
 		{PID: 110, PPID: 1, Name: "nvim"},
 		{PID: 111, PPID: 110, Name: "nvim"},
+		{PID: 120, PPID: 1, Name: "zsh"},
+		{PID: 121, PPID: 120, Name: "bash"},
+		{PID: 122, PPID: 121, Name: "typescript-lang"},
 	}, func(pid int) ([]string, error) { return argv[pid], nil })
 }
 
@@ -120,6 +125,7 @@ func TestPrograms(t *testing.T) {
 		{"program under a pane started as sh -c bash", pane(9, 0, 100, "nvim"), command("nvim", "main.go"), "/pane"},
 		{"idle pane started as sh -c bash", pane(9, 0, 100, "bash"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
 		{"pane started with a program that has children", pane(10, 0, 110, "nvim"), command("nvim", "notes.md"), "/pane"},
+		{"long name cut short by Linux", pane(11, 0, 120, "typescript-language-server"), command("/opt/bin/typescript-language-server", "--stdio"), "/pane"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -162,5 +168,24 @@ func TestSessionsGroupsAndSorts(t *testing.T) {
 	}
 	if w := s.Windows[1]; w.ID != "@2" || w.Panes[0].ID != "%20" || w.Panes[1].ID != "%21" {
 		t.Errorf("ids not recorded: %+v", w)
+	}
+}
+
+func TestSameProgram(t *testing.T) {
+	cases := []struct {
+		name, command string
+		want          bool
+	}{
+		{"vim", "vim", true},
+		{"vim", "nvim", false},
+		{"typescript-lang", "typescript-language-server", true},
+		{"typescript-language-server", "typescript-langu", true},
+		{"typescript-lan", "typescript-language-server", false},
+		{"typescript-lang", "typescript-linter-x", false},
+	}
+	for _, tc := range cases {
+		if got := sameProgram(tc.name, tc.command); got != tc.want {
+			t.Errorf("sameProgram(%q, %q) = %v", tc.name, tc.command, got)
+		}
 	}
 }
