@@ -291,3 +291,85 @@ func TestReopened(t *testing.T) {
 		t.Errorf("kept %d ids", len(got))
 	}
 }
+
+func TestScrollback(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	const instance = "1765340000-77$1"
+	path := s.ScrollbackPath("dev/work", instance, "%3")
+	if err := s.SaveScrollback("dev/work", instance, "%3", []byte("make test\nFAIL\n")); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "make test\nFAIL\n" {
+		t.Fatalf("read %q, %v", data, err)
+	}
+	info, _ := os.Stat(path)
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v", info.Mode().Perm())
+	}
+	if filepath.Dir(filepath.Dir(path)) != s.sessionDir("dev/work") || filepath.Base(path) != "1765340000-77$1%253" {
+		t.Errorf("path %s", path)
+	}
+	if err := s.SaveScrollback("dev/work", instance, "%3", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("empty output left a file: %v", err)
+	}
+	if err := s.SaveScrollback("dev/work", instance, "%9", nil); err != nil {
+		t.Errorf("removing output that was never saved: %v", err)
+	}
+}
+
+func TestPruneScrollback(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	const instance = "1765340000-77$1"
+	saved := snap("dev", "editor")
+	saved.Instance = instance
+	saved.Windows[0].Panes[0].ID = "%1"
+	old := time.Now().Add(-2 * time.Hour)
+	for _, pane := range []string{"%1", "%2", "%3"} {
+		if err := s.SaveScrollback("dev", instance, pane, []byte(pane)); err != nil {
+			t.Fatal(err)
+		}
+		if pane != "%3" {
+			if err := os.Chtimes(s.ScrollbackPath("dev", instance, pane), old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := s.Save(saved, 5); err != nil {
+		t.Fatal(err)
+	}
+	exists := func(pane string) bool {
+		_, err := os.Stat(s.ScrollbackPath("dev", instance, pane))
+		return err == nil
+	}
+	if !exists("%1") || exists("%2") || !exists("%3") {
+		t.Errorf("kept %%1=%v %%2=%v %%3=%v; want the saved pane and the new one", exists("%1"), exists("%2"), exists("%3"))
+	}
+
+	saved.Windows[0].Panes[0].ID = "%4"
+	if err := s.Save(saved, 5); err != nil {
+		t.Fatal(err)
+	}
+	if !exists("%1") {
+		t.Error("output of a pane still in history was deleted")
+	}
+
+	if err := s.Rename("dev", "web"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.ScrollbackPath("web", instance, "%1")); err != nil {
+		t.Errorf("output did not follow the rename: %v", err)
+	}
+	if err := s.DropScrollback(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(s.ScrollbackPath("web", instance, "%1"))); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("output left after dropping it: %v", err)
+	}
+	if _, err := s.Load("web"); err != nil {
+		t.Errorf("dropping output touched the snapshot: %v", err)
+	}
+}

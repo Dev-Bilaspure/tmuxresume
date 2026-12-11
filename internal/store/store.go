@@ -21,8 +21,9 @@ var (
 )
 
 const (
-	currentFile = "current.json"
-	historyDir  = "history"
+	currentFile   = "current.json"
+	historyDir    = "history"
+	scrollbackDir = "scrollback"
 	stampFormat = "20060102T150405.000Z"
 )
 
@@ -95,7 +96,10 @@ func (s Store) Save(snap snapshot.Snapshot, keep int) error {
 	if err := os.Rename(tmp, current); err != nil {
 		return err
 	}
-	return s.prune(snap.Session, keep, time.Now())
+	if err := s.prune(snap.Session, keep, time.Now()); err != nil {
+		return err
+	}
+	return s.pruneScrollback(dir, time.Now())
 }
 
 func (s Store) List() ([]snapshot.Snapshot, error) {
@@ -178,6 +182,76 @@ func (s Store) prune(name string, keep int, now time.Time) error {
 		newer++
 		if newer <= keep || period != "" && !covered[period] {
 			covered[period] = true
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, f.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ScrollbackPath is where the output of a pane is kept. Pane ids are only
+// unique within a running session, so the session's instance is part of it.
+func (s Store) ScrollbackPath(session, instance, pane string) string {
+	return filepath.Join(s.sessionDir(session), scrollbackDir, url.PathEscape(instance+pane))
+}
+
+// SaveScrollback keeps the output of a pane, or removes it if there is none.
+func (s Store) SaveScrollback(session, instance, pane string, text []byte) error {
+	path := s.ScrollbackPath(session, instance, pane)
+	if len(text) == 0 {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp, err := writeTemp(filepath.Dir(path), text)
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// DropScrollback deletes the output kept for every pane.
+func (s Store) DropScrollback() error {
+	dirs, _ := filepath.Glob(filepath.Join(s.Dir, "sessions", "*", scrollbackDir))
+	var errs []error
+	for _, d := range dirs {
+		errs = append(errs, os.RemoveAll(d))
+	}
+	return errors.Join(errs...)
+}
+
+// pruneScrollback deletes the output of panes that no snapshot of the
+// session has anymore. Output that is new is kept for an hour, since its
+// pane may not have been saved yet.
+func (s Store) pruneScrollback(sessionDir string, now time.Time) error {
+	dir := filepath.Join(sessionDir, scrollbackDir)
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	kept := map[string]bool{}
+	snaps := []snapshot.Snapshot{}
+	if current, err := read(filepath.Join(sessionDir, currentFile)); err == nil {
+		snaps = append(snaps, current)
+	}
+	entries, _ := history(sessionDir)
+	for _, e := range entries {
+		snaps = append(snaps, e.Snapshot)
+	}
+	for _, snap := range snaps {
+		for _, p := range snap.Panes() {
+			kept[url.PathEscape(snap.Instance+p.ID)] = true
+		}
+	}
+	for _, f := range files {
+		info, err := f.Info()
+		if err != nil || kept[f.Name()] || now.Sub(info.ModTime()) < time.Hour {
 			continue
 		}
 		if err := os.Remove(filepath.Join(dir, f.Name())); err != nil {

@@ -181,6 +181,7 @@ type Pane struct {
 	Layout       string
 	WindowActive bool
 	Zoomed       bool
+	Activity     int64
 	PaneID       string
 	PaneIndex    int
 	PaneActive   bool
@@ -188,12 +189,15 @@ type Pane struct {
 	Path         string
 	Command      string
 	Title        string
+	CursorY      int
+	Alternate    bool
 }
 
 var paneFormat = strings.Join([]string{
 	"#{start_time}-#{pid}", "#{session_id}", "#{session_name}", originFormat, "#{window_id}", "#{window_index}", "#{window_name}", "#{automatic-rename}",
-	"#{window_layout}", "#{window_active}", "#{window_zoomed_flag}", "#{pane_id}", "#{pane_index}",
+	"#{window_layout}", "#{window_active}", "#{window_zoomed_flag}", "#{window_activity}", "#{pane_id}", "#{pane_index}",
 	"#{pane_active}", "#{pane_pid}", "#{pane_current_path}", "#{pane_current_command}", "#{pane_title}",
+	"#{cursor_y}", "#{alternate_on}",
 }, Sep)
 
 func (c Client) Panes() ([]Pane, error) {
@@ -226,6 +230,7 @@ func ParsePanes(out string) ([]Pane, error) {
 			Layout:       r.str(),
 			WindowActive: r.bool(),
 			Zoomed:       r.bool(),
+			Activity:     int64(r.int()),
 			PaneID:       r.str(),
 			PaneIndex:    r.int(),
 			PaneActive:   r.bool(),
@@ -233,6 +238,8 @@ func ParsePanes(out string) ([]Pane, error) {
 			Path:         r.str(),
 			Command:      r.str(),
 			Title:        r.str(),
+			CursorY:      r.int(),
+			Alternate:    r.bool(),
 		}
 		if r.err != nil {
 			return nil, fmt.Errorf("parse list-panes line %q: %w", line, r.err)

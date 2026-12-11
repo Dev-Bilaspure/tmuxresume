@@ -27,6 +27,7 @@ type Capturer struct {
 type Session struct {
 	ID       string
 	Snapshot snapshot.Snapshot
+	Panes    []tmux.Pane
 }
 
 func (c Capturer) Sessions(panes []tmux.Pane) []Session {
@@ -46,6 +47,7 @@ func (c Capturer) Sessions(panes []tmux.Pane) []Session {
 				SavedAt:  c.Now,
 			}})
 		}
+		sessions[i].Panes = append(sessions[i].Panes, p)
 		w := window(&sessions[i].Snapshot, p)
 		prog, cwd := c.program(p)
 		if cwd == "" {
