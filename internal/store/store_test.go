@@ -165,11 +165,20 @@ func TestListForgetRename(t *testing.T) {
 	if len(snaps) != 2 || snaps[0].Session != "dev" {
 		t.Fatalf("List = %+v", snaps)
 	}
-	if err := s.Rename("dev", "personal"); err != nil {
-		t.Fatal(err)
+	if moved, err := s.Rename("dev", "personal"); err != nil || !moved {
+		t.Fatal(moved, err)
 	}
 	if _, err := s.Load("personal"); err != nil {
 		t.Error("renamed session missing")
+	}
+	if moved, err := s.Rename("personal", "schema"); err != nil || moved {
+		t.Errorf("renamed onto a saved session: %v %v", moved, err)
+	}
+	if _, err := s.Load("personal"); err != nil {
+		t.Error("session lost renaming it onto a saved name")
+	}
+	if moved, _ := s.Rename("nothing", "dev"); moved {
+		t.Error("renamed a session that was never saved")
 	}
 	if err := s.Forget("schema"); err != nil {
 		t.Fatal(err)
@@ -357,7 +366,7 @@ func TestPruneScrollback(t *testing.T) {
 		t.Error("output of a pane still in history was deleted")
 	}
 
-	if err := s.Rename("dev", "web"); err != nil {
+	if _, err := s.Rename("dev", "web"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(s.ScrollbackPath("web", instance, "%1")); err != nil {
@@ -371,5 +380,26 @@ func TestPruneScrollback(t *testing.T) {
 	}
 	if _, err := s.Load("web"); err != nil {
 		t.Errorf("dropping output touched the snapshot: %v", err)
+	}
+}
+
+func TestDotNamesStayInsideTheStore(t *testing.T) {
+	s := Store{Dir: filepath.Join(t.TempDir(), "default")}
+	if err := s.Save(snap("work", "w"), 5); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"", ".", ".."} {
+		if err := s.Forget(name); !errors.Is(err, ErrNotFound) {
+			t.Errorf("forget %q: %v", name, err)
+		}
+	}
+	if err := s.Save(snap("..", "w"), 5); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Forget(".."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Load("work"); err != nil {
+		t.Errorf("forgetting .. took other sessions with it: %v", err)
 	}
 }
