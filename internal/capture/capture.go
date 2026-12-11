@@ -93,9 +93,12 @@ func (c Capturer) program(p tmux.Pane) (snapshot.Program, string) {
 		}
 	}
 
-	fg := c.foreground(p)
-	if fg == 0 {
-		return snapshot.Program{Kind: snapshot.Shell}, ""
+	fg, typed := c.foreground(p)
+	if c.interactiveShell(fg) {
+		if fg == p.PID || !c.interactiveShell(p.PID) {
+			return snapshot.Program{Kind: snapshot.Shell}, ""
+		}
+		fg = typed
 	}
 	args := c.Procs.Args(fg)
 	if len(args) == 0 {
@@ -104,20 +107,40 @@ func (c Capturer) program(p tmux.Pane) (snapshot.Program, string) {
 	return snapshot.Program{Kind: snapshot.Command, Command: args}, ""
 }
 
-func (c Capturer) foreground(p tmux.Pane) int {
-	name := c.Procs.Name(p.PID)
+// foreground finds the program tmux shows as running in the pane: the
+// process nearest the pane's own that has its name. It also returns the
+// pane process's child that led there, which is what was typed at the
+// prompt when the program is a nested shell, such as `nix develop`.
+func (c Capturer) foreground(p tmux.Pane) (fg, typed int) {
 	kids := c.Procs.Children(p.PID)
-	interactive := !slices.Contains(c.Procs.Args(p.PID), "-c")
-	if shell.IsShell(name) && interactive && (len(kids) == 0 || p.Command == name) {
-		return 0
+	if len(kids) == 0 || c.Procs.Name(p.PID) == p.Command && !c.wrapper(p.PID) {
+		return p.PID, p.PID
 	}
-	if len(kids) == 0 {
-		return p.PID
-	}
+	type step struct{ pid, typed int }
+	var queue []step
 	for _, k := range kids {
-		if c.Procs.Name(k) == p.Command {
-			return k
+		queue = append(queue, step{k, k})
+	}
+	for len(queue) > 0 {
+		s := queue[0]
+		queue = queue[1:]
+		if c.Procs.Name(s.pid) == p.Command {
+			return s.pid, s.typed
+		}
+		for _, k := range c.Procs.Children(s.pid) {
+			queue = append(queue, step{k, s.typed})
 		}
 	}
-	return kids[len(kids)-1]
+	last := kids[len(kids)-1]
+	return last, last
+}
+
+func (c Capturer) interactiveShell(pid int) bool {
+	return shell.IsShell(c.Procs.Name(pid)) && !c.wrapper(pid)
+}
+
+// wrapper reports whether pid is a shell running a command, as tmux starts
+// a pane's command with `sh -c`.
+func (c Capturer) wrapper(pid int) bool {
+	return shell.IsShell(c.Procs.Name(pid)) && slices.Contains(c.Procs.Args(pid), "-c")
 }
