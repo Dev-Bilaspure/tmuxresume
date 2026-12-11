@@ -15,7 +15,10 @@ import (
 	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
 )
 
-var ErrNotFound = errors.New("no saved snapshot")
+var (
+	ErrNotFound = errors.New("no saved snapshot")
+	errDamaged  = errors.New("damaged snapshot")
+)
 
 const (
 	currentFile = "current.json"
@@ -24,7 +27,8 @@ const (
 )
 
 type Store struct {
-	Dir string
+	Dir   string
+	Warnf func(format string, args ...any)
 }
 
 func DefaultRoot() (string, error) {
@@ -46,7 +50,24 @@ func (s Store) sessionDir(name string) string {
 }
 
 func (s Store) Load(name string) (snapshot.Snapshot, error) {
-	return read(filepath.Join(s.sessionDir(name), currentFile))
+	return s.load(s.sessionDir(name))
+}
+
+// load reads a session's snapshot, falling back to the newest readable one in
+// its history when the current one is damaged.
+func (s Store) load(dir string) (snapshot.Snapshot, error) {
+	snap, err := read(filepath.Join(dir, currentFile))
+	if !errors.Is(err, errDamaged) {
+		return snap, err
+	}
+	history, _ := history(dir)
+	if len(history) == 0 {
+		return snap, err
+	}
+	if s.Warnf != nil {
+		s.Warnf("%v; using the snapshot from %s instead", err, history[0].ID)
+	}
+	return history[0].Snapshot, nil
 }
 
 func (s Store) Save(snap snapshot.Snapshot, keep int) error {
@@ -87,7 +108,7 @@ func (s Store) List() ([]snapshot.Snapshot, error) {
 	}
 	var snaps []snapshot.Snapshot
 	for _, d := range dirs {
-		snap, err := read(filepath.Join(s.Dir, "sessions", d.Name(), currentFile))
+		snap, err := s.load(filepath.Join(s.Dir, "sessions", d.Name()))
 		if err != nil {
 			continue
 		}
@@ -103,7 +124,11 @@ type Entry struct {
 }
 
 func (s Store) History(name string) ([]Entry, error) {
-	dir := filepath.Join(s.sessionDir(name), historyDir)
+	return history(s.sessionDir(name))
+}
+
+func history(sessionDir string) ([]Entry, error) {
+	dir := filepath.Join(sessionDir, historyDir)
 	files, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
@@ -204,7 +229,7 @@ func read(path string) (snapshot.Snapshot, error) {
 		return snap, err
 	}
 	if err := json.Unmarshal(data, &snap); err != nil {
-		return snap, fmt.Errorf("%s: %w", path, err)
+		return snap, fmt.Errorf("%w %s: %w", errDamaged, path, err)
 	}
 	if snap.Version > snapshot.Version {
 		return snap, fmt.Errorf("%s was written by a newer tmuxresume (format v%d)", path, snap.Version)

@@ -41,7 +41,7 @@ func (a *app) setup(socketName, socketPath string) error {
 	if err != nil {
 		return err
 	}
-	a.store = store.Store{Dir: filepath.Join(root, a.tmux.Label())}
+	a.store = store.Store{Dir: filepath.Join(root, a.tmux.Label()), Warnf: a.warnf}
 	a.cfgPath = config.Path()
 	a.cfg, err = config.Load(a.cfgPath)
 	return err
