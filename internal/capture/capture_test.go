@@ -40,6 +40,7 @@ func procs() *proc.Table {
 		131: {"codex", "-m", "o3"},
 		132: {"claude", "mcp", "serve"},
 		141: {"claude", "-p", "summarize the diff"},
+		150: {"/bin/bash", "./server.sh"},
 		122: {"/opt/bin/typescript-language-server", "--stdio"},
 	}
 	return proc.NewTable([]proc.Entry{
@@ -77,6 +78,7 @@ func procs() *proc.Table {
 		{PID: 132, PPID: 131, Name: "claude"},
 		{PID: 140, PPID: 1, Name: "zsh"},
 		{PID: 141, PPID: 140, Name: "claude"},
+		{PID: 150, PPID: 1, Name: "bash"},
 	}, func(pid int) ([]string, error) { return argv[pid], nil })
 }
 
@@ -134,6 +136,7 @@ func TestPrograms(t *testing.T) {
 		{"program under a pane started as sh -c bash", pane(9, 0, 100, "nvim"), command("nvim", "main.go"), "/pane"},
 		{"idle pane started as sh -c bash", pane(9, 0, 100, "bash"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
 		{"pane started with a program that has children", pane(10, 0, 110, "nvim"), command("nvim", "notes.md"), "/pane"},
+		{"pane started with a shell script", pane(12, 0, 150, "bash"), command("/bin/bash", "./server.sh"), "/pane"},
 		{"long name cut short by Linux", pane(11, 0, 120, "typescript-language-server"), command("/opt/bin/typescript-language-server", "--stdio"), "/pane"},
 	}
 	for _, tc := range cases {

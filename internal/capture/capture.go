@@ -157,7 +157,7 @@ func sameProgram(name, command string) bool {
 }
 
 func (c Capturer) interactiveShell(pid int) bool {
-	return shell.IsShell(c.Procs.Name(pid)) && !c.wrapper(pid)
+	return shell.IsShell(c.Procs.Name(pid)) && !shell.RunsScript(c.Procs.Args(pid))
 }
 
 // wrapper reports whether pid is a shell running a command, as tmux starts

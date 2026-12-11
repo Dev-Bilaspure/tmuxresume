@@ -130,6 +130,9 @@ func program(command, current, title, cwd string, agents []agent.Agent) snapshot
 	}
 	pane := agent.Pane{Procs: []agent.Process{{Args: args}}, Cwd: cwd, Title: title}
 	for _, a := range agents {
+		if !a.Runs(pane.Procs[0].Args) {
+			continue
+		}
 		if s, _, ok := a.Find(pane); ok {
 			return snapshot.Program{Kind: snapshot.Agent, Agent: &s}
 		}
