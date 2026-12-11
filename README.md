@@ -58,6 +58,19 @@ already used is never touched. It is off by default, since it starts your
 coding agents without asking; turn it on later with `on_start = true` under
 `[restore]`.
 
+### Shell completion
+
+Tab completes commands, flags, saved and running sessions, snapshots and tmux
+sockets, with a short description of each. Homebrew and the Linux packages set
+it up for bash, zsh and fish. With `go install` or a downloaded binary, add the
+line for your shell:
+
+```sh
+source <(tmuxresume completion zsh)    # ~/.zshrc, after compinit
+source <(tmuxresume completion bash)   # ~/.bashrc
+tmuxresume completion fish | source    # ~/.config/fish/config.fish
+```
+
 ## Usage
 
 ```
