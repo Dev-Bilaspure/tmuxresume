@@ -68,7 +68,9 @@ func (a *app) watch() error {
 	if recorder.Lines == 0 {
 		a.dropScrollback()
 	}
+	var w *watch.Watcher
 	live := &liveConfig{path: a.cfgPath, cfg: a.cfg, changed: func(old, cur config.Config) {
+		w.Grace, w.History = cur.Watch.Grace, cur.Watch.History
 		if old.Picker.Key != cur.Picker.Key {
 			a.unbindPicker(old.Picker.Key)
 			a.bindPicker(cur.Picker.Key)
@@ -77,7 +79,7 @@ func (a *app) watch() error {
 			a.dropScrollback()
 		}
 	}}
-	w := &watch.Watcher{
+	w = &watch.Watcher{
 		Server:  server,
 		Capture: a.capture,
 		Store:   a.store,

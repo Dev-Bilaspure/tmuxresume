@@ -29,6 +29,9 @@ type resumeOptions struct {
 	as       string
 	snapshot string
 	pace     time.Duration
+	// onStart is set when tmux has just started, when a session the user
+	// has started working in must be left alone.
+	onStart bool
 }
 
 func resumeCmd(a *app) *cobra.Command {
@@ -43,10 +46,14 @@ func resumeCmd(a *app) *cobra.Command {
 		ValidArgsFunction: a.completeSaved,
 		RunE: func(_ *cobra.Command, args []string) error {
 			switch {
+			case o.all && len(args) > 0:
+				return errors.New("--all rebuilds every saved session; leave out the name")
 			case o.all:
 				return a.resumeAll(o)
 			case len(args) == 0:
 				return a.pick()
+			case strings.ContainsAny(o.as, ".:"):
+				return fmt.Errorf("tmux session names can't contain . or : (%q)", o.as)
 			}
 			return a.resume(args[0], o)
 		},
@@ -58,6 +65,9 @@ func resumeCmd(a *app) *cobra.Command {
 	f.StringVar(&o.as, "as", "", "rebuild under a different session name")
 	f.StringVar(&o.snapshot, "snapshot", "", "rebuild from an older snapshot (see tmuxresume history)")
 	f.BoolVar(&o.dryRun, "dry-run", false, "print the tmux commands instead of running them")
+	for _, flag := range []string{"as", "snapshot", "create"} {
+		cmd.MarkFlagsMutuallyExclusive("all", flag)
+	}
 	return cmd
 }
 
@@ -70,7 +80,11 @@ func (a *app) resume(name string, o resumeOptions) error {
 		if err := a.lockedRebuild(name, target, o); err != nil {
 			return err
 		}
-	case o.as == "" && o.snapshot == "" && a.wantsReplaced(name):
+	case o.snapshot != "":
+		return fmt.Errorf("%s is running; rebuild the snapshot under another name with --as", target)
+	case o.as != "":
+		return fmt.Errorf("a session named %s is already running", target)
+	case a.wantsReplaced(name):
 		return a.replace(name, o)
 	}
 	return a.attach(target, o.detached)
@@ -127,6 +141,10 @@ func (a *app) swapIn(name string, o resumeOptions) error {
 	if err := a.lockedRebuild(name, name, o); err != nil {
 		_, _ = a.tmux.Run("rename-session", "-t", "="+aside, name)
 		return err
+	}
+	if o.onStart && !a.idle(aside) {
+		a.warnf("kept %s: it was used while %s was being restored", aside, name)
+		return nil
 	}
 	a.handOver(aside, name)
 	return nil
@@ -217,7 +235,7 @@ func (a *app) resumeAll(o resumeOptions) error {
 
 func (a *app) attach(name string, detached bool) error {
 	if detached || !a.interactive {
-		fmt.Fprintf(a.out, "%s is ready. Attach with: tmux attach -t %s\n", name, name)
+		fmt.Fprintf(a.out, "%s is ready. Attach with: %s\n", name, shell.Join(append([]string{"tmux"}, a.tmux.Args("attach", "-t", name)...)))
 		return nil
 	}
 	if os.Getenv("TMUX") != "" {

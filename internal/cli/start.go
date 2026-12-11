@@ -39,7 +39,7 @@ func (a *app) restoreOnStart() {
 		if !a.cfg.Tracks(s.Session) {
 			continue
 		}
-		o := resumeOptions{pace: agentPace}
+		o := resumeOptions{pace: agentPace, onStart: true}
 		switch {
 		case s.Session == placeholder:
 			err = a.swapIn(s.Session, o)
@@ -57,7 +57,7 @@ func (a *app) restoreOnStart() {
 			latest = &s
 		}
 	}
-	if _, err := strconv.Atoi(placeholder); err == nil && latest != nil && !a.saved(placeholder) {
+	if _, err := strconv.Atoi(placeholder); err == nil && latest != nil && !a.saved(placeholder) && a.idle(placeholder) {
 		a.handOver(placeholder, latest.Session)
 	}
 }
@@ -73,15 +73,26 @@ func (a *app) waitForSession(timeout time.Duration) {
 // placeholder returns the session tmux was started with, if it is the only
 // session and still a single, idle shell.
 func (a *app) placeholder() string {
+	sessions, err := a.tmux.Sessions()
+	if err != nil || len(sessions) != 1 || !a.idle(sessions[0].Name) {
+		return ""
+	}
+	return sessions[0].Name
+}
+
+// idle reports whether a session is still a single shell at its prompt, so
+// nothing is lost by closing it.
+func (a *app) idle(session string) bool {
 	captured, err := a.capture()
-	if err != nil || len(captured) != 1 {
-		return ""
+	if err != nil {
+		return false
 	}
-	s := captured[0].Snapshot
-	if len(s.Panes()) != 1 || s.Count(snapshot.Shell) != 1 {
-		return ""
+	for _, c := range captured {
+		if s := c.Snapshot; s.Session == session {
+			return len(s.Panes()) == 1 && s.Count(snapshot.Shell) == 1
+		}
 	}
-	return s.Session
+	return false
 }
 
 // handOver moves every client on session from to session to, then closes

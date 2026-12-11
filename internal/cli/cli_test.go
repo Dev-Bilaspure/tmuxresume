@@ -36,7 +36,7 @@ func TestTracking(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := config.Config{Track: tc.track, Ignore: tc.ignore}
-			track, ignore := Tracking(cfg, tc.names, tc.add)
+			track, ignore := tracking(cfg, tc.names, tc.add)
 			if !same(track, tc.wantTrack) || !same(ignore, tc.wantIgnore) {
 				t.Errorf("got track=%q ignore=%q", track, ignore)
 			}
@@ -146,6 +146,17 @@ func TestEndToEnd(t *testing.T) {
 	}
 	if err := exec.Command("tmux", "-L", sock, "has-session", "-t", "=copy").Run(); err != nil {
 		t.Error("restored session is not running")
+	}
+	for _, args := range [][]string{
+		{"resume", "work", "--as", "copy"},
+		{"resume", "work", "--snapshot", "20261209T084758.562Z"},
+		{"resume", "--all", "work"},
+		{"resume", "--all", "--as", "x"},
+		{"resume", "work", "--as", "a.b"},
+	} {
+		if out, err := execute(args...); err == nil {
+			t.Errorf("%v should fail:\n%s", args, out)
+		}
 	}
 
 	var wg sync.WaitGroup
@@ -494,5 +505,34 @@ func TestConfirmReadsOneAnswerAtATime(t *testing.T) {
 	}
 	if !slices.Equal(got, []bool{true, false, true, false}) {
 		t.Errorf("answers %v", got)
+	}
+}
+
+func TestWriteFileKeepsSymlinksAndMode(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "dotfiles", "tmux.conf")
+	if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(real, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, ".tmux.conf")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(link, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink(link); err != nil || target != real {
+		t.Errorf("link now points to %q (%v)", target, err)
+	}
+	data, _ := os.ReadFile(real)
+	info, _ := os.Stat(real)
+	if string(data) != "new" || info.Mode().Perm() != 0o600 {
+		t.Errorf("file holds %q with mode %v", data, info.Mode().Perm())
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(real)); len(entries) != 1 {
+		t.Errorf("left files behind: %v", entries)
 	}
 }

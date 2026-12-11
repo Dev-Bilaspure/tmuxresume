@@ -41,7 +41,11 @@ func (a *app) save(names []string) error {
 		if len(names) > 0 && !slices.Contains(names, s.Session) || len(names) == 0 && !a.cfg.Tracks(s.Session) {
 			continue
 		}
-		if saved, err := a.store.Load(s.Session); len(names) == 0 && err == nil && !saved.SameOrigin(s.Origin) && saved.Loses(s) {
+		if a.store.Restoring(s.Session) {
+			fmt.Fprintf(a.out, "Skipped %s: it is being restored.\n", s.Session)
+			continue
+		}
+		if old, err := a.store.Load(s.Session); len(names) == 0 && err == nil && !old.SameOrigin(s.Origin) && old.Loses(s) {
 			fmt.Fprintf(a.out, "Kept the saved %s: the running one is a new, smaller session. Name it to save it anyway.\n", s.Session)
 			continue
 		}
@@ -78,7 +82,7 @@ func forgetCmd(a *app) *cobra.Command {
 				fmt.Fprintf(a.out, "Forgot %s\n", name)
 			}
 			if a.store.WatcherRunning() {
-				fmt.Fprintln(a.out, "Sessions that are still running and tracked will be saved again by the watcher.")
+				fmt.Fprintln(a.out, "A forgotten session that is still running and tracked is saved again when it next changes; untrack it to stop that.")
 			}
 			return nil
 		},
@@ -105,7 +109,7 @@ func (a *app) setTracking(names []string, track bool) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	trackList, ignore := Tracking(a.cfg, names, track)
+	trackList, ignore := tracking(a.cfg, names, track)
 	content, err := config.SetList(string(data), "track", trackList)
 	if err != nil {
 		return fmt.Errorf("%s: %w", a.cfgPath, err)
@@ -129,9 +133,9 @@ func (a *app) setTracking(names []string, track bool) error {
 	return nil
 }
 
-// Tracking works out the new track and ignore lists. The first explicit
+// tracking works out the new track and ignore lists. The first explicit
 // track replaces the default "track everything".
-func Tracking(cfg config.Config, names []string, track bool) (trackList, ignore []string) {
+func tracking(cfg config.Config, names []string, track bool) (trackList, ignore []string) {
 	trackList, ignore = slices.Clone(cfg.Track), slices.Clone(cfg.Ignore)
 	for _, n := range names {
 		if track {
@@ -157,5 +161,33 @@ func (a *app) writeConfig(content string) error {
 	if err := os.MkdirAll(filepath.Dir(a.cfgPath), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(a.cfgPath, []byte(content), 0o644)
+	return writeFile(a.cfgPath, []byte(content))
+}
+
+// writeFile replaces a user's file all at once, so a crash can't leave it
+// half written. A symlinked file, as in a dotfiles repo, stays a symlink.
+func writeFile(path string, data []byte) error {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(data)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp.Name(), mode)
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }

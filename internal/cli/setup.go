@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -54,7 +55,7 @@ func (a *app) init(file string, yes bool) error {
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(file, []byte(withWatchLine(conf)), 0o644); err != nil {
+		if err := writeFile(file, []byte(withWatchLine(conf))); err != nil {
 			return err
 		}
 		fmt.Fprintf(a.out, "Updated %s.\n", tildify(file))
@@ -177,8 +178,10 @@ func (a *app) doctor() {
 	}
 
 	version, err := a.tmux.Version()
-	check(err == nil, "tmux", firstNonEmpty(version, "not found in PATH"))
+	check(err == nil, "tmux", cmp.Or(version, "not found in PATH"))
 
+	conf := tmuxConf()
+	data, _ := os.ReadFile(conf)
 	sessions, err := a.tmux.Sessions()
 	switch {
 	case errors.Is(err, tmux.ErrNoServer):
@@ -187,7 +190,6 @@ func (a *app) doctor() {
 		check(false, "server", err.Error())
 	default:
 		check(true, "server", fmt.Sprintf("running with %d sessions (socket %q)", len(sessions), a.tmux.Label()))
-		data, _ := os.ReadFile(tmuxConf())
 		switch {
 		case a.store.WatcherRunning():
 			check(true, "watcher", "recording")
@@ -198,8 +200,6 @@ func (a *app) doctor() {
 		}
 	}
 
-	conf := tmuxConf()
-	data, _ := os.ReadFile(conf)
 	switch strings.TrimSpace(watchLinePattern.FindString(string(data))) {
 	case watchLine:
 		check(true, "tmux.conf", tildify(conf)+" starts the watcher")
@@ -239,13 +239,4 @@ func (a *app) doctor() {
 		check(ok, "picker", detail)
 	}
 	check(true, "state", tildify(a.store.Dir))
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
