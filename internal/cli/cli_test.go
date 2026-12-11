@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -392,5 +393,95 @@ func TestImport(t *testing.T) {
 	}
 	if out := run("show", "dev"); !strings.Contains(out, "vim notes.txt") || !strings.Contains(out, "claude") {
 		t.Errorf("show dev:\n%s", out)
+	}
+}
+
+func TestReopen(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	state := t.TempDir()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+
+	sock := fmt.Sprintf("tmuxresume-reopen-%d", os.Getpid())
+	work, _ := filepath.EvalSymlinks(t.TempDir())
+	tmux := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("tmux", append([]string{"-L", sock}, args...)...)
+		cmd.Env = append(os.Environ(), "SHELL=/bin/sh")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	tmux("-f", "/dev/null", "new-session", "-d", "-s", "work", "-n", "editor", "-x", "160", "-y", "40", "-c", work)
+	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
+	tmux("split-window", "-h", "-t", "=work:0", "-c", work, "sleep 301")
+	tmux("new-window", "-d", "-t", "=work:4", "-n", "logs", "-c", work, "sleep 300")
+	layout := tmux("display-message", "-p", "-t", "=work:0", "#{window_layout}")
+
+	answer := func(input string, args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		a := &app{in: strings.NewReader(input), out: &out, errOut: &out, interactive: input != ""}
+		root := newRoot(a, "test")
+		root.SetArgs(append([]string{"-L", sock}, args...))
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out.String())
+		}
+		return out.String()
+	}
+	windows := func() string { return tmux("list-windows", "-t", "=work", "-F", "#{window_index}:#{window_name}") }
+
+	answer("", "save")
+	if out := answer("", "reopen"); !strings.Contains(out, "Nothing closed") {
+		t.Errorf("reopen with nothing closed:\n%s", out)
+	}
+	tmux("kill-window", "-t", "=work:4")
+	if out := answer("", "reopen"); !strings.Contains(out, "work  window logs  sleep 300  just now") {
+		t.Errorf("closed but not saved yet:\n%s", out)
+	}
+	answer("", "save")
+	if out := answer("\r", "reopen"); !strings.Contains(out, "Reopened window logs in work.") {
+		t.Errorf("reopen:\n%s", out)
+	}
+	if got := windows(); got != "0:editor\n4:logs" {
+		t.Errorf("windows after reopening: %s", got)
+	}
+	if out := answer("", "reopen"); !strings.Contains(out, "Nothing closed") {
+		t.Errorf("offered a window that is open again:\n%s", out)
+	}
+
+	answer("", "save")
+	tmux("kill-pane", "-t", "=work:0.1")
+	if out := answer("\r", "reopen"); !strings.Contains(out, "Reopened pane in editor in work.") {
+		t.Errorf("reopen pane:\n%s", out)
+	}
+	cells := regexp.MustCompile(`^[0-9a-f]+,|(\d+x\d+,\d+,\d+),\d+`)
+	if got := tmux("display-message", "-p", "-t", "=work:0", "#{window_layout}"); cells.ReplaceAllString(got, "$1") != cells.ReplaceAllString(layout, "$1") {
+		t.Errorf("layout after reopening the pane: %s, was %s", got, layout)
+	}
+	if got := tmux("display-message", "-p", "-t", "=work:0.1", "#{pane_current_path}"); got != work {
+		t.Errorf("reopened pane is in %s", got)
+	}
+
+	answer("", "save")
+	tmux("kill-window", "-t", "=work:4")
+	out := answer("j\r")
+	if !strings.Contains(out, "Closed recently") || !strings.Contains(out, "Reopened window logs in work.") {
+		t.Errorf("picking a closed window from the menu:\n%s", out)
+	}
+
+	answer("", "save")
+	tmux("kill-session", "-t", "=work")
+	if out := answer("", "resume", "work", "--detached"); !strings.Contains(out, "work is ready") {
+		t.Fatalf("resume:\n%s", out)
+	}
+	if out := answer("", "reopen"); !strings.Contains(out, "Nothing closed") {
+		t.Errorf("a rebuilt session offered its old windows:\n%s", out)
 	}
 }

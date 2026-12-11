@@ -66,6 +66,7 @@ tmuxresume show web               what's in a saved session
 tmuxresume resume web             rebuild it and attach (or just attach if it's running)
 tmuxresume                        pick a session to resume
 tmuxresume resume --all           rebuild every saved session in the background
+tmuxresume reopen                 bring back a window or pane you closed
 tmuxresume history web            older snapshots, newest first
 tmuxresume resume web --snapshot 20261209T084758.562Z
 tmuxresume save                   save right now instead of waiting for the watcher
@@ -77,10 +78,19 @@ tmuxresume doctor                 check that everything is wired up
 ```
 
 Inside tmux, `prefix + R` opens the same picker in a popup: arrow keys or
-`j`/`k` to move, Enter to resume or switch to a session, Esc to close. If `R`
+`j`/`k` to move, Enter to resume or switch to a session, Esc to close.
+Below the sessions it lists what you closed recently. If `R`
 is already bound in your config, tmuxresume leaves it alone; choose another
 key with `key` under `[picker]` (`tmuxresume doctor` tells you when this
 happens). Popups need tmux 3.2 or newer.
+
+Closed the wrong window, or the pane your Claude conversation was in?
+`tmuxresume reopen`, or the popup, lists the windows and panes closed in your
+running sessions, newest first, and puts the one you pick back where it was:
+a window at its old index with its layout, a pane beside its old neighbour.
+Directories come back, agents reopen on their conversations, and commands are
+handled as on resume. Only what was closed since the session started is
+offered, so a session rebuilt after a reboot starts with a clean list.
 
 `resume` takes a few useful flags:
 

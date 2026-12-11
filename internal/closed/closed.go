@@ -9,10 +9,11 @@ import (
 // Item is a window, or a pane of a window that is still open, that was
 // closed in a running session.
 type Item struct {
-	Session string
-	Window  snapshot.Window
-	Pane    int // index in Window.Panes, or -1 for the whole window
-	At      time.Time
+	Session  string
+	Instance string
+	Window   snapshot.Window
+	Pane     int // index in Window.Panes, or -1 for the whole window
+	At       time.Time
 }
 
 func (it Item) ID() string {
@@ -39,13 +40,13 @@ func Find(session, instance string, saved []snapshot.Snapshot, open func(id stri
 			case !open(w.ID):
 				if !seen[w.ID] {
 					seen[w.ID] = true
-					items = append(items, Item{Session: session, Window: w, Pane: -1, At: at})
+					items = append(items, Item{Session: session, Instance: instance, Window: w, Pane: -1, At: at})
 				}
 			default:
 				for i, p := range w.Panes {
 					if p.ID != "" && !open(p.ID) && !seen[p.ID] {
 						seen[p.ID] = true
-						items = append(items, Item{Session: session, Window: w, Pane: i, At: at})
+						items = append(items, Item{Session: session, Instance: instance, Window: w, Pane: i, At: at})
 					}
 				}
 			}
