@@ -192,7 +192,9 @@ type Pane struct {
 	Path         string
 	Command      string
 	Title        string
+	CursorX      int
 	CursorY      int
+	History      int
 	Alternate    bool
 }
 
@@ -200,7 +202,7 @@ var paneFormat = strings.Join([]string{
 	"#{start_time}-#{pid}", "#{session_id}", "#{session_name}", originFormat, "#{window_id}", "#{window_index}", "#{window_name}", "#{automatic-rename}",
 	"#{window_layout}", "#{window_active}", "#{window_zoomed_flag}", "#{window_activity}", "#{pane_id}", "#{pane_index}",
 	"#{pane_active}", "#{pane_pid}", "#{pane_current_path}", "#{pane_current_command}", "#{pane_title}",
-	"#{cursor_y}", "#{alternate_on}",
+	"#{cursor_x}", "#{cursor_y}", "#{history_size}", "#{alternate_on}",
 }, Sep)
 
 func (c Client) Panes() ([]Pane, error) {
@@ -241,7 +243,9 @@ func ParsePanes(out string) ([]Pane, error) {
 			Path:         r.str(),
 			Command:      r.str(),
 			Title:        r.str(),
+			CursorX:      r.int(),
 			CursorY:      r.int(),
+			History:      r.int(),
 			Alternate:    r.bool(),
 		}
 		if r.err != nil {

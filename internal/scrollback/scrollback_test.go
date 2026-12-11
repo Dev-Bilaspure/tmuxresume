@@ -59,9 +59,9 @@ func TestRecord(t *testing.T) {
 	r := &Recorder{Lines: 100, Gap: 5 * time.Second, Tmux: f, Store: store, Logf: t.Logf}
 	start := time.Unix(1000, 0)
 	panes := []tmux.Pane{
-		{PaneID: "%1", CursorY: 3, Command: "zsh"},
+		{PaneID: "%1", CursorX: 2, CursorY: 3, Command: "zsh"},
 		{PaneID: "%2", Command: "claude"},
-		{PaneID: "%3", Command: "vim", Alternate: true},
+		{PaneID: "%3", Command: "vim", Alternate: true, History: 40},
 	}
 
 	r.Record(session(990, panes...), start)
@@ -138,5 +138,27 @@ func TestTrim(t *testing.T) {
 		if got := string(trim(tc.out, tc.lines)); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestReadKeepsTheLastLineAboveAnEmptyCursorLine(t *testing.T) {
+	f := &fakeTmux{output: map[string]string{"%1": "compiling\nready on :3000\n\n"}}
+	store := fakeStore{}
+	r := &Recorder{Lines: 10, Tmux: f, Store: store, Logf: t.Logf}
+	r.Record(session(1, tmux.Pane{PaneID: "%1", CursorY: 2}), time.Unix(10, 0))
+	if got := store["web "+instance+" %1"]; got != "compiling\nready on :3000\n" {
+		t.Errorf("saved %q", got)
+	}
+	if f.calls[0] != "capture-pane -p -e -J -t %1 -S -10 -E 1" {
+		t.Errorf("calls %v", f.calls)
+	}
+}
+
+func TestReadSkipsHistoryThatIsNotThere(t *testing.T) {
+	f := &fakeTmux{}
+	r := &Recorder{Lines: 10, Tmux: f, Store: fakeStore{}, Logf: t.Logf}
+	r.Record(session(1, tmux.Pane{PaneID: "%3", Command: "vim", Alternate: true}), time.Unix(10, 0))
+	if !slices.Equal(f.calls, []string{"capture-pane -p -e -J -a -t %3"}) {
+		t.Errorf("read the full-screen program's own screen: %v", f.calls)
 	}
 }

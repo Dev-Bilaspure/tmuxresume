@@ -82,19 +82,26 @@ func (r *Recorder) Record(s capture.Session, now time.Time) {
 	}
 }
 
-// read returns what the pane shows above the line its cursor is on, which
-// is usually the prompt, however many rows it wraps over. A full-screen
-// program such as vim is left out: what is kept is the shell it was started
-// from.
+// read returns what the pane shows above the line its cursor is on. A cursor
+// partway along a line sits on a prompt, which is left out however many rows
+// it wraps over. A full-screen program such as vim is left out too: what is
+// kept is the shell it was started from.
 func (r *Recorder) read(p tmux.Pane) ([]byte, error) {
 	start := "-" + strconv.Itoa(r.Lines)
+	if !p.Alternate && p.CursorX == 0 {
+		out, err := r.Tmux.Run("capture-pane", "-p", "-e", "-J", "-t", p.PaneID, "-S", start, "-E", strconv.Itoa(p.CursorY-1))
+		return trim(out, r.Lines), err
+	}
 	if !p.Alternate {
 		out, err := r.Tmux.Run("capture-pane", "-p", "-e", "-J", "-t", p.PaneID, "-S", start, "-E", strconv.Itoa(p.CursorY))
 		return trim(out[:max(strings.LastIndexByte(out, '\n'), 0)], r.Lines), err
 	}
-	history, err := r.Tmux.Run("capture-pane", "-p", "-e", "-J", "-t", p.PaneID, "-S", start, "-E", "-1")
-	if err != nil {
-		return nil, err
+	var history string
+	if p.History > 0 {
+		var err error
+		if history, err = r.Tmux.Run("capture-pane", "-p", "-e", "-J", "-t", p.PaneID, "-S", start, "-E", "-1"); err != nil {
+			return nil, err
+		}
 	}
 	screen, err := r.Tmux.Run("capture-pane", "-p", "-e", "-J", "-a", "-t", p.PaneID)
 	if history != "" {
