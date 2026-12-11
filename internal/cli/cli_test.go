@@ -280,3 +280,77 @@ func TestRestoreOnStart(t *testing.T) {
 		t.Errorf("empty proj was not swapped for the saved one: %v", got)
 	}
 }
+
+func TestPickerKey(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	t.Setenv("TMUX", "")
+	sock := fmt.Sprintf("tmuxresume-key-%d", os.Getpid())
+	tmux := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("tmux", append([]string{"-L", sock, "-f", "/dev/null"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("tmux %v: %v: %s", args, err, out)
+		}
+	}
+	tmux("new-session", "-d")
+	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
+
+	var out bytes.Buffer
+	a := &app{out: &out, errOut: &out}
+	if err := a.setup(sock, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !a.hasPopups() {
+		t.Skip("tmux has no popups")
+	}
+
+	a.bindPicker("R")
+	if got := a.binding("R"); !isPicker(got) {
+		t.Fatalf("R is bound to %q", got)
+	}
+	a.bindPicker("R")
+	a.unbindPicker("R")
+	if got := a.binding("R"); got != "" {
+		t.Errorf("R still bound to %q", got)
+	}
+
+	tmux("bind-key", "-T", "prefix", "T", "display-message", "mine")
+	a.bindPicker("T")
+	a.unbindPicker("T")
+	if got := a.binding("T"); !strings.Contains(got, "mine") {
+		t.Errorf("took over a key bound to something else: %q", got)
+	}
+	if !strings.Contains(out.String(), "prefix + T is taken") {
+		t.Errorf("no warning about the taken key: %q", out.String())
+	}
+}
+
+func TestLiveConfigChanges(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	var keys []string
+	l := &liveConfig{path: path, cfg: config.Default(), changed: func(old, cur config.Config) {
+		keys = append(keys, old.Picker.Key+">"+cur.Picker.Key)
+	}}
+	write := func(content string, at time.Time) {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.reload()
+	write("[picker]\nkey = \"C-r\"\n", time.Now().Add(-time.Hour))
+	l.reload()
+	l.reload()
+	write("[picker]\nkey = \"\"\n", time.Now())
+	l.reload()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	l.reload()
+	if want := []string{"R>C-r", "C-r>", ">R"}; !slices.Equal(keys, want) {
+		t.Errorf("changes %q, want %q", keys, want)
+	}
+}

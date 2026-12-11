@@ -6,14 +6,19 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
+	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Dev-Bilaspure/tmuxresume/internal/picker"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/restore"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
 )
 
 type resumeOptions struct {
@@ -233,17 +238,27 @@ func (a *app) pick() error {
 	if len(snaps) == 0 {
 		return a.list()
 	}
-	running := a.running()
-	for i, s := range snaps {
-		status := ""
-		if _, ok := running[s.Session]; ok {
-			status = "  (running)"
-		}
-		fmt.Fprintf(a.out, "%2d) %s%s\n", i+1, s.Session, status)
-	}
-	i, ok := a.choose("Resume which session?", len(snaps))
-	if !ok {
-		return nil
+	i, ok, err := a.choose(sessionPicker(snaps, a.running()))
+	if err != nil || !ok {
+		return err
 	}
 	return a.resume(snaps[i].Session, resumeOptions{})
+}
+
+func sessionPicker(snaps []snapshot.Snapshot, running map[string]tmux.Session) picker.Picker {
+	var b strings.Builder
+	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	for _, s := range snaps {
+		contents := count(len(s.Windows), "window")
+		if n := s.Count(snapshot.Agent); n > 0 {
+			contents += ", " + count(n, "agent")
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", s.Session, contents, ago(time.Since(s.SavedAt)), status(s, running))
+	}
+	_ = tw.Flush()
+	rows := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
+	for i, r := range rows {
+		rows[i] = strings.TrimRight(r, " ")
+	}
+	return picker.Picker{Prompt: "Resume which session?", Rows: rows}
 }

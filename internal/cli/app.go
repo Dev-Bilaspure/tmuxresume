@@ -7,13 +7,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/term"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/agent"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/capture"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/config"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/picker"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/proc"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
@@ -97,14 +99,18 @@ func (a *app) confirm(prompt string) bool {
 	return answer == "y" || answer == "yes"
 }
 
-func (a *app) choose(prompt string, n int) (int, bool) {
-	fmt.Fprintf(a.out, "%s [1-%d]: ", prompt, n)
-	line, _ := bufio.NewReader(a.in).ReadString('\n')
-	i, err := strconv.Atoi(strings.TrimSpace(line))
-	if err != nil || i < 1 || i > n {
-		return 0, false
+func (a *app) choose(p picker.Picker) (int, bool, error) {
+	if f, ok := a.in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		fd := int(f.Fd())
+		state, err := term.MakeRaw(fd)
+		if err != nil {
+			return 0, false, err
+		}
+		defer func() { _ = term.Restore(fd, state) }()
+		p.Width, p.Height, _ = term.GetSize(fd)
 	}
-	return i - 1, true
+	i, ok := p.Run(a.in, a.out)
+	return i, ok, nil
 }
 
 func count(n int, noun string) string {

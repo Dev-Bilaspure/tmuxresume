@@ -46,6 +46,7 @@ func (a *app) watch() error {
 	}
 	defer closeLog()
 	a.out, a.errOut = logWriter{logger}, logWriter{logger}
+	a.bindPicker(a.cfg.Picker.Key)
 	if a.cfg.Restore.OnStart {
 		a.restoreOnStart()
 	}
@@ -53,7 +54,12 @@ func (a *app) watch() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
-	live := &liveConfig{path: a.cfgPath, cfg: a.cfg}
+	live := &liveConfig{path: a.cfgPath, cfg: a.cfg, changed: func(old, cur config.Config) {
+		if old.Picker.Key != cur.Picker.Key {
+			a.unbindPicker(old.Picker.Key)
+			a.bindPicker(cur.Picker.Key)
+		}
+	}}
 	w := &watch.Watcher{
 		Capture: a.capture,
 		Store:   a.store,
@@ -88,9 +94,16 @@ type liveConfig struct {
 	path    string
 	modTime time.Time
 	cfg     config.Config
+	changed func(old, cur config.Config)
 }
 
 func (l *liveConfig) Tracks(session string) bool {
+	l.reload()
+	return l.cfg.Tracks(session)
+}
+
+func (l *liveConfig) reload() {
+	old := l.cfg
 	info, err := os.Stat(l.path)
 	switch {
 	case err != nil && !l.modTime.IsZero():
@@ -100,6 +113,10 @@ func (l *liveConfig) Tracks(session string) bool {
 			l.cfg = cfg
 		}
 		l.modTime = info.ModTime()
+	default:
+		return
 	}
-	return l.cfg.Tracks(session)
+	if l.changed != nil {
+		l.changed(old, l.cfg)
+	}
 }

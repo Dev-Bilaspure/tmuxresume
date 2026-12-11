@@ -20,6 +20,7 @@ type Config struct {
 	Ignore  []string `toml:"ignore"`
 	Watch   Watch    `toml:"watch"`
 	Restore Restore  `toml:"restore"`
+	Picker  Picker   `toml:"picker"`
 }
 
 type Watch struct {
@@ -33,10 +34,15 @@ type Restore struct {
 	OnStart bool     `toml:"on_start"`
 }
 
+type Picker struct {
+	Key string `toml:"key"`
+}
+
 func Default() Config {
 	return Config{
-		Track: []string{"*"},
-		Watch: Watch{Interval: 2 * time.Second, Grace: 15 * time.Second, History: 20},
+		Track:  []string{"*"},
+		Watch:  Watch{Interval: 2 * time.Second, Grace: 15 * time.Second, History: 20},
+		Picker: Picker{Key: "R"},
 	}
 }
 

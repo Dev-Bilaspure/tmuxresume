@@ -1,0 +1,165 @@
+package picker
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"strings"
+	"unicode/utf8"
+)
+
+const footer = "↑↓ move  enter select  esc cancel"
+
+// Picker asks the user to choose one of Rows. Width and Height are the
+// terminal's size; zero means unknown.
+type Picker struct {
+	Prompt string
+	Rows   []string
+	Width  int
+	Height int
+}
+
+// Run draws the picker on out and reads keys from in, a terminal in raw mode.
+// It returns the index of the chosen row, or false if the user cancelled.
+func (p Picker) Run(in io.Reader, out io.Writer) (int, bool) {
+	keys := bufio.NewReader(in)
+	cur, top, drawn := 0, 0, 0
+	fmt.Fprint(out, "\x1b[?25l")
+	defer func() { fmt.Fprint(out, erase(drawn)+"\x1b[?25h") }()
+	for {
+		lines := p.lines(cur, top)
+		fmt.Fprint(out, erase(drawn)+strings.Join(lines, "\r\n"))
+		drawn = len(lines)
+		switch readKey(keys) {
+		case up:
+			cur = max(cur-1, 0)
+		case down:
+			cur = min(cur+1, max(len(p.Rows)-1, 0))
+		case enter:
+			return cur, len(p.Rows) > 0
+		case cancel:
+			return 0, false
+		}
+		top = min(top, cur)
+		top = max(top, cur-p.visible()+1)
+	}
+}
+
+// Size is the room the picker needs to show every row.
+func (p Picker) Size() (w, h int) {
+	w = max(width(p.Prompt), width(footer)) + 2
+	for _, r := range p.Rows {
+		w = max(w, width(r)+4)
+	}
+	return w, len(p.Rows) + 2
+}
+
+func (p Picker) visible() int {
+	if p.Height <= 2 {
+		return max(len(p.Rows), 1)
+	}
+	return p.Height - 2
+}
+
+func (p Picker) lines(cur, top int) []string {
+	rowWidth := 0
+	for _, r := range p.Rows {
+		rowWidth = max(rowWidth, width(r))
+	}
+	end := min(top+p.visible(), len(p.Rows))
+	lines := []string{" " + p.Prompt}
+	for i := top; i < end; i++ {
+		row := " " + p.Rows[i] + strings.Repeat(" ", rowWidth-width(p.Rows[i])) + " "
+		if i == cur {
+			row = "\x1b[7m" + p.fit(row, 1) + "\x1b[0m"
+		} else {
+			row = p.fit(row, 1)
+		}
+		lines = append(lines, " "+row)
+	}
+	hint := footer
+	if top > 0 || end < len(p.Rows) {
+		hint += fmt.Sprintf("  %d/%d", cur+1, len(p.Rows))
+	}
+	lines = append(lines, " \x1b[2m"+p.fit(hint, 1)+"\x1b[0m")
+	lines[0] = p.fit(lines[0], 0)
+	return lines
+}
+
+// fit cuts s so that it, after indent columns, never reaches the last column
+// of the terminal, where a write would wrap.
+func (p Picker) fit(s string, indent int) string {
+	room := p.Width - indent - 1
+	if p.Width == 0 || width(s) <= room {
+		return s
+	}
+	if room <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	return string(r[:room])
+}
+
+func width(s string) int { return utf8.RuneCountInString(s) }
+
+func erase(lines int) string {
+	if lines == 0 {
+		return ""
+	}
+	s := "\r"
+	if lines > 1 {
+		s = fmt.Sprintf("\x1b[%dA\r", lines-1)
+	}
+	return s + "\x1b[J"
+}
+
+type key int
+
+const (
+	other key = iota
+	up
+	down
+	enter
+	cancel
+)
+
+func readKey(r *bufio.Reader) key {
+	b, err := r.ReadByte()
+	if err != nil {
+		return cancel
+	}
+	switch b {
+	case '\r', '\n':
+		return enter
+	case 'k', 0x10:
+		return up
+	case 'j', 0x0e:
+		return down
+	case 'q', 0x03, 0x04:
+		return cancel
+	case 0x1b:
+		if r.Buffered() == 0 {
+			return cancel
+		}
+		if next, _ := r.ReadByte(); next != '[' && next != 'O' {
+			_ = r.UnreadByte()
+			return cancel
+		}
+		for {
+			c, err := r.ReadByte()
+			if err != nil {
+				return cancel
+			}
+			if c >= 0x40 && c <= 0x7e {
+				switch c {
+				case 'A':
+					return up
+				case 'B':
+					return down
+				}
+				return other
+			}
+		}
+	}
+	return other
+}

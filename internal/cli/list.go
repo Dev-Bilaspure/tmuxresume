@@ -13,6 +13,7 @@ import (
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
 )
 
 func lsCmd(a *app) *cobra.Command {
@@ -41,17 +42,21 @@ func (a *app) list() error {
 	tw := tabwriter.NewWriter(a.out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tWINDOWS\tPANES\tAGENTS\tSAVED\tSTATUS")
 	for _, s := range snaps {
-		status := "saved"
-		if live, ok := running[s.Session]; ok {
-			status = "running"
-			if !s.SameOrigin(live.Origin) {
-				status = "saved (name in use)"
-			}
-		}
 		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%s\t%s\n",
-			s.Session, len(s.Windows), len(s.Panes()), s.Count(snapshot.Agent), ago(time.Since(s.SavedAt)), status)
+			s.Session, len(s.Windows), len(s.Panes()), s.Count(snapshot.Agent), ago(time.Since(s.SavedAt)), status(s, running))
 	}
 	return tw.Flush()
+}
+
+func status(s snapshot.Snapshot, running map[string]tmux.Session) string {
+	live, ok := running[s.Session]
+	switch {
+	case !ok:
+		return "saved"
+	case !s.SameOrigin(live.Origin):
+		return "saved (name in use)"
+	}
+	return "running"
 }
 
 func showCmd(a *app) *cobra.Command {
