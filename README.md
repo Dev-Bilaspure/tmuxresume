@@ -152,8 +152,22 @@ told apart, or has since been deleted, comes back as plain `opencode`, where
 and `--mini`. This was checked against OpenCode 1.19.6 with
 `test/opencode/run.sh`.
 
-Scrollback, environment variables and the state of running programs are not
-saved.
+### Pane output
+
+Off unless you turn it on, in `init` or with `scrollback` under `[restore]`.
+Then each shell and command pane comes back showing what it showed before,
+the last 2000 lines by default, above a fresh prompt: the failing test, the
+stack trace, where the log stopped. Coding agents are left out, since they
+show their own conversation when they resume. So is a full-screen program such
+as vim or less; what comes back is the shell it was started from.
+
+A pane is read again only after it has printed something, and at most every
+five seconds, so a sudden power cut can lose the last few seconds of output.
+The output is kept beside the snapshots, one file per pane, readable only by
+you, but it holds whatever was printed, passwords and tokens included. Setting
+`scrollback = 0` deletes all of it, and `tmuxresume forget` deletes a session's.
+
+Environment variables and the state of running programs are not saved.
 
 ## How it works
 
@@ -201,6 +215,7 @@ history = 20      # recent snapshots kept, besides hourly and daily ones
 [restore]
 on_start = false                    # bring sessions back when tmux starts
 run = ["npm run dev", "make watch"]  # commands to start instead of just typing
+scrollback = 0                      # lines of output each pane brings back; 0 is off
 
 [picker]
 key = "R"   # prefix + key opens the session picker; "" for none

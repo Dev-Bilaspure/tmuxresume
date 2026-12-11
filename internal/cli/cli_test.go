@@ -485,3 +485,14 @@ func TestReopen(t *testing.T) {
 		t.Errorf("a rebuilt session offered its old windows:\n%s", out)
 	}
 }
+
+func TestConfirmReadsOneAnswerAtATime(t *testing.T) {
+	a := &app{in: strings.NewReader("y\nn\ny\n"), out: &bytes.Buffer{}}
+	var got []bool
+	for range 4 {
+		got = append(got, a.confirm("?"))
+	}
+	if !slices.Equal(got, []bool{true, false, true, false}) {
+		t.Errorf("answers %v", got)
+	}
+}

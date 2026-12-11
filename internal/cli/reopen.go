@@ -115,7 +115,7 @@ func (a *app) reopen(it closed.Item) error {
 	if !a.stillClosed(it) {
 		return fmt.Errorf("%s is open again", what(it))
 	}
-	o := restore.Options{Runs: a.cfg.Runs, Warnf: a.warnf}
+	o := restore.Options{Runs: a.cfg.Runs, Warnf: a.warnf, Start: a.paneStart(it.Session, it.Instance)}
 	var pane string
 	if it.Pane < 0 {
 		pane, err = restore.ReopenWindow(a.tmux, it.Session, it.Window, o)

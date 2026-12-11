@@ -48,7 +48,7 @@ func newRoot(a *app, version string) *cobra.Command {
 	root.PersistentFlags().StringVarP(&socketPath, "socket-path", "S", "", "tmux socket path, as in tmux -S")
 	root.AddCommand(
 		lsCmd(a), showCmd(a), resumeCmd(a), reopenCmd(a), saveCmd(a), historyCmd(a), forgetCmd(a),
-		trackCmd(a, true), trackCmd(a, false), importCmd(a), initCmd(a), doctorCmd(a), watchCmd(a), popupCmd(a),
+		trackCmd(a, true), trackCmd(a, false), importCmd(a), initCmd(a), doctorCmd(a), watchCmd(a), popupCmd(a), startPaneCmd(a),
 	)
 	return root
 }

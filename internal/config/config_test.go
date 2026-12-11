@@ -30,6 +30,7 @@ grace = "30s"
 
 [restore]
 run = ["htop", "npm run *"]
+scrollback = 2000
 `
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
@@ -49,11 +50,14 @@ run = ["htop", "npm run *"]
 	if !cfg.Runs("npm run dev") || cfg.Runs("npm install") {
 		t.Error("restore.run matching is wrong")
 	}
+	if cfg.Restore.Scrollback != 2000 || Default().Restore.Scrollback != 0 {
+		t.Errorf("scrollback = %d", cfg.Restore.Scrollback)
+	}
 }
 
 func TestLoadRejectsBadConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
-	for _, content := range []string{"track = [", "[watch]\ninterval = \"10ms\""} {
+	for _, content := range []string{"track = [", "[watch]\ninterval = \"10ms\"", "[restore]\nscrollback = -1"} {
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}

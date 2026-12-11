@@ -204,8 +204,9 @@ func TestRestoreWaitsForPrompt(t *testing.T) {
 
 type promptRunner struct {
 	fakeRunner
-	blank  int
-	checks int
+	blank   int
+	checks  int
+	replies []string
 }
 
 func (p *promptRunner) Run(args ...string) (string, error) {
@@ -213,10 +214,36 @@ func (p *promptRunner) Run(args ...string) (string, error) {
 		return p.fakeRunner.Run(args...)
 	}
 	p.checks++
-	if p.checks <= p.blank {
-		return "0,0", nil
+	if len(p.replies) > 0 {
+		return p.replies[min(p.checks, len(p.replies))-1], nil
 	}
-	return "2,0", nil
+	if p.checks <= p.blank {
+		return "0,0,", nil
+	}
+	return "2,0,", nil
+}
+
+func TestRestoreShowsSavedOutputFirst(t *testing.T) {
+	s := schema()
+	s.Windows[0].Panes[1].ID = "%7"
+	s.Windows[1].Panes[0].ID = "%8"
+	start := func(p snapshot.Pane) []string {
+		if p.ID == "" {
+			return nil
+		}
+		return []string{"/bin/tmuxresume", "start-pane", "/state/" + p.ID}
+	}
+	r := &promptRunner{fakeRunner: fakeRunner{base: "0"}, replies: []string{"0,0,", "5,3,", "0,30,1", "2,30,1"}}
+	if err := Restore(r, s, Options{Agents: claude(t, true), DirExists: exists, Start: start}); err != nil {
+		t.Fatal(err)
+	}
+	r.has(t,
+		"split-window -d -t %0 -c /work/auth -P -F '#{pane_id}' /bin/tmuxresume start-pane /state/%7",
+		"new-window -d -t =schema:2 -c /work/api -P -F "+shell.Quote("#{window_index}"+tmux.Sep+"#{pane_id}")+" /bin/tmuxresume start-pane /state/%8",
+	)
+	if r.checks != 4 {
+		t.Errorf("checked the prompt %d times; want to wait for the output to be shown and the prompt drawn", r.checks)
+	}
 }
 
 func TestRestoreRefusesUnsafeOrUnknownPrograms(t *testing.T) {
@@ -320,7 +347,7 @@ func TestReopenPane(t *testing.T) {
 	if _, err := ReopenPane(r, w, 0, Options{DirExists: exists}); err != nil {
 		t.Fatal(err)
 	}
-	r.has(t, "split-window -d -t %3 -c /a -P -F '#{pane_id}' -b")
+	r.has(t, "split-window -d -b -t %3 -c /a -P -F '#{pane_id}'")
 	if slices.ContainsFunc(r.calls, func(c string) bool { return strings.HasPrefix(c, "select-layout") }) {
 		t.Errorf("changed the layout of a window that has changed since:\n%s", strings.Join(r.calls, "\n"))
 	}

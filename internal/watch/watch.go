@@ -32,6 +32,7 @@ type Watcher struct {
 	Grace   time.Duration
 	History int
 	Logf    func(format string, args ...any)
+	Record  func(s capture.Session, now time.Time)
 
 	sessions map[string]*session
 	names    map[string]string
@@ -98,6 +99,9 @@ func (w *Watcher) Tick(now time.Time) error {
 		if w.Store.Restoring(name) {
 			s.since = now
 			continue
+		}
+		if w.Record != nil {
+			w.Record(c, now)
 		}
 		if !ShouldCommit(s.committed, c.Snapshot, now.Sub(s.since), w.Grace) {
 			continue

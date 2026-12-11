@@ -30,8 +30,9 @@ type Watch struct {
 }
 
 type Restore struct {
-	Run     []string `toml:"run"`
-	OnStart bool     `toml:"on_start"`
+	Run        []string `toml:"run"`
+	OnStart    bool     `toml:"on_start"`
+	Scrollback int      `toml:"scrollback"`
 }
 
 type Picker struct {
@@ -71,6 +72,9 @@ func Load(path string) (Config, error) {
 	}
 	if cfg.Watch.Interval < 500*time.Millisecond {
 		return cfg, fmt.Errorf("%s: watch.interval must be at least 500ms", path)
+	}
+	if cfg.Restore.Scrollback < 0 {
+		return cfg, fmt.Errorf("%s: restore.scrollback must be a number of lines, or 0 for none", path)
 	}
 	return cfg, nil
 }
