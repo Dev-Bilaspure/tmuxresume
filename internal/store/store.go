@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
 )
@@ -73,7 +74,7 @@ func (s Store) Save(snap snapshot.Snapshot, keep int) error {
 	if err := os.Rename(tmp, current); err != nil {
 		return err
 	}
-	return s.prune(snap.Session, keep)
+	return s.prune(snap.Session, keep, time.Now())
 }
 
 func (s Store) List() ([]snapshot.Snapshot, error) {
@@ -126,17 +127,37 @@ func (s Store) LoadHistory(name, id string) (snapshot.Snapshot, error) {
 	return read(filepath.Join(s.sessionDir(name), historyDir, id+".json"))
 }
 
-func (s Store) prune(name string, keep int) error {
+// prune keeps the newest keep snapshots, and of the older ones the last of
+// each hour for a day and the last of each day for a week, so a busy hour
+// doesn't push out yesterday.
+func (s Store) prune(name string, keep int, now time.Time) error {
 	dir := filepath.Join(s.sessionDir(name), historyDir)
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
-	for len(files) > max(keep, 0) {
-		if err := os.Remove(filepath.Join(dir, files[0].Name())); err != nil {
+	covered := map[string]bool{}
+	newer := 0
+	for _, f := range slices.Backward(files) {
+		at, err := time.Parse(stampFormat, strings.TrimSuffix(f.Name(), ".json"))
+		if err != nil {
+			continue
+		}
+		var period string
+		switch age := now.Sub(at); {
+		case age < 24*time.Hour:
+			period = at.Local().Format("2006-01-02T15")
+		case age < 7*24*time.Hour:
+			period = at.Local().Format("2006-01-02")
+		}
+		newer++
+		if newer <= keep || period != "" && !covered[period] {
+			covered[period] = true
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, f.Name())); err != nil {
 			return err
 		}
-		files = files[1:]
 	}
 	return nil
 }

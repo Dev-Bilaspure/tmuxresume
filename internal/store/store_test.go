@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,7 +49,7 @@ func TestHistoryRotatesAndPrunes(t *testing.T) {
 		if err := s.Save(snap("dev", name), 2); err != nil {
 			t.Fatal(err)
 		}
-		past := time.Now().Add(time.Duration(i-10) * time.Minute)
+		past := time.Now().Add(-30*24*time.Hour + time.Duration(i)*time.Minute)
 		if err := os.Chtimes(s.sessionDir("dev")+"/current.json", past, past); err != nil {
 			t.Fatal(err)
 		}
@@ -65,6 +67,48 @@ func TestHistoryRotatesAndPrunes(t *testing.T) {
 	}
 	if _, err := s.LoadHistory("dev", "../../etc"); err == nil {
 		t.Error("expected path traversal to be rejected")
+	}
+}
+
+func TestPruneKeepsHourlyAndDaily(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	dir := filepath.Join(s.sessionDir("dev"), historyDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 11, 12, 30, 0, 0, time.Local)
+	ago := []time.Duration{
+		1 * time.Minute, 2 * time.Minute, 3 * time.Minute,
+		40 * time.Minute, 45 * time.Minute,
+		3 * time.Hour, 3*time.Hour + 5*time.Minute,
+		30 * time.Hour, 31 * time.Hour,
+		6 * 24 * time.Hour,
+		8 * 24 * time.Hour,
+	}
+	for _, d := range ago {
+		name := now.Add(-d).UTC().Format(stampFormat) + ".json"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "notes.json"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.prune("dev", 2, now); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		if at, err := time.Parse(stampFormat, strings.TrimSuffix(f.Name(), ".json")); err == nil {
+			got = append(got, now.Sub(at).String())
+		} else {
+			got = append(got, f.Name())
+		}
+	}
+	want := []string{"144h0m0s", "30h0m0s", "3h0m0s", "40m0s", "2m0s", "1m0s", "notes.json"}
+	if !slices.Equal(got, want) {
+		t.Errorf("kept %q, want %q", got, want)
 	}
 }
 
