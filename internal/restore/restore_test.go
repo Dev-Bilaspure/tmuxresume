@@ -120,6 +120,24 @@ func TestRestore(t *testing.T) {
 	}
 }
 
+func TestRestoreRestartsSafePrograms(t *testing.T) {
+	command := func(args ...string) []snapshot.Pane {
+		return []snapshot.Pane{{Cwd: "/work", Program: snapshot.Program{Kind: snapshot.Command, Command: args}}}
+	}
+	snap := snapshot.Snapshot{Session: "edit", Windows: []snapshot.Window{
+		{Index: 0, Name: "code", Panes: command("nvim", "main.go")},
+		{Index: 1, Name: "batch", Panes: command("vim", "-c", "wq", "main.go")},
+	}}
+	r := &fakeRunner{base: "0"}
+	if err := Restore(r, snap, Options{DirExists: exists}); err != nil {
+		t.Fatal(err)
+	}
+	r.has(t, "send-keys -t %0 -l 'nvim main.go'", "send-keys -t %0 Enter", "send-keys -t %1 -l 'vim -c wq main.go'")
+	if slices.Contains(r.calls, "send-keys -t %1 Enter") {
+		t.Error("ran a vim that runs commands on start")
+	}
+}
+
 func TestRestoreOptions(t *testing.T) {
 	r := &fakeRunner{base: "1"}
 	var warnings []string

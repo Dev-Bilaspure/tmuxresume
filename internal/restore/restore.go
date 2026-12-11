@@ -244,7 +244,7 @@ func (b *builder) command(p snapshot.Program) (string, bool) {
 		return shell.Join(args), true
 	case snapshot.Command:
 		command := shell.Join(p.Command)
-		return command, b.o.Runs(command)
+		return command, Restartable(p.Command) || b.o.Runs(command)
 	}
 	return "", false
 }
