@@ -76,6 +76,9 @@ func (a *app) init(file string, yes bool) error {
 		return err
 	}
 	fmt.Fprintln(a.out, "Recording the running tmux server. See saved sessions with `tmuxresume ls`.")
+	if key, bound := a.cfg.Picker.Key, a.binding(a.cfg.Picker.Key); key != "" && a.hasPopups() && (bound == "" || isPicker(bound)) {
+		fmt.Fprintf(a.out, "Inside tmux, prefix + %s opens them.\n", key)
+	}
 	return nil
 }
 
@@ -218,6 +221,10 @@ func (a *app) doctor() {
 		check(true, "restore", "sessions come back when tmux starts")
 	} else {
 		check(true, "restore", "by hand with `tmuxresume resume` (set on_start under [restore] to automate)")
+	}
+	if a.store.WatcherRunning() {
+		ok, detail := a.pickerStatus()
+		check(ok, "picker", detail)
 	}
 	check(true, "state", tildify(a.store.Dir))
 }
