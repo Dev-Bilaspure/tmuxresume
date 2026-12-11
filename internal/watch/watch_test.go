@@ -1,6 +1,8 @@
 package watch
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -233,5 +235,31 @@ func TestRenamingANewSessionLeavesTheSave(t *testing.T) {
 
 	if got, ok := st.snaps["dev"]; !ok || len(got.Windows) != 2 {
 		t.Errorf("saved dev moved away with the renamed session: %+v", st.snaps)
+	}
+}
+
+func TestStopsWhenTheServerIsReplaced(t *testing.T) {
+	st := &memStore{snaps: map[string]snapshot.Snapshot{}}
+	work := snap("work", "a", "b")
+	work.Instance = "100-1$0"
+	tm := &fakeTmux{}
+	tm.set("$0", work)
+	w := newWatcher(st, tm)
+	w.Server = "100-1"
+	if err := w.Tick(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	placeholder := snap("0", "a")
+	placeholder.Instance = "200-2$0"
+	tm.set("$0", placeholder)
+	if err := w.Tick(time.Now()); !errors.Is(err, ErrServerGone) {
+		t.Fatalf("got %v, want ErrServerGone", err)
+	}
+	if _, ok := st.snaps["work"]; !ok || len(st.snaps) != 1 {
+		t.Errorf("the new server's session was taken for a rename of the old one: %v", st.snaps)
+	}
+	if err := w.Run(context.Background(), time.Millisecond); err != nil {
+		t.Errorf("run: %v", err)
 	}
 }

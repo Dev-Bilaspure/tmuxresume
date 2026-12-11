@@ -17,9 +17,10 @@ type Lock struct {
 	f *os.File
 }
 
-// Lock takes the watcher lock, so only one watcher records each tmux server.
-func (s Store) Lock() (*Lock, error) {
-	l, err := lock(filepath.Join(s.Dir, "watch.lock"))
+// Lock takes the watcher lock, so only one watcher records each tmux socket.
+// It waits up to timeout for a watcher that is on its way out.
+func (s Store) Lock(timeout time.Duration) (*Lock, error) {
+	l, err := wait(filepath.Join(s.Dir, "watch.lock"), timeout)
 	if err != nil {
 		return nil, err
 	}
@@ -36,9 +37,13 @@ func (s Store) WatcherRunning() bool {
 // If another restore of the same session is under way it waits for it, up to
 // timeout.
 func (s Store) LockRestore(name string, timeout time.Duration) (*Lock, error) {
+	return wait(s.restoreLock(name), timeout)
+}
+
+func wait(path string, timeout time.Duration) (*Lock, error) {
 	deadline := time.Now().Add(timeout)
 	for {
-		l, err := lock(s.restoreLock(name))
+		l, err := lock(path)
 		if !errors.Is(err, ErrLocked) || time.Now().After(deadline) {
 			return l, err
 		}

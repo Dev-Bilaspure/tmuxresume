@@ -18,7 +18,12 @@ import (
 	"github.com/Dev-Bilaspure/tmuxresume/internal/watch"
 )
 
-const maxLogSize = 1 << 20
+const (
+	maxLogSize = 1 << 20
+	// handover is how long a new watcher waits for the one recording the
+	// previous tmux server on the same socket to notice and stop.
+	handover = 10 * time.Second
+)
 
 func watchCmd(a *app) *cobra.Command {
 	return &cobra.Command{
@@ -31,7 +36,11 @@ func watchCmd(a *app) *cobra.Command {
 }
 
 func (a *app) watch() error {
-	lock, err := a.store.Lock()
+	_, server, err := a.tmux.Server()
+	if err != nil {
+		return err
+	}
+	lock, err := a.store.Lock(handover)
 	if errors.Is(err, store.ErrLocked) {
 		return nil
 	}
@@ -61,6 +70,7 @@ func (a *app) watch() error {
 		}
 	}}
 	w := &watch.Watcher{
+		Server:  server,
 		Capture: a.capture,
 		Store:   a.store,
 		Tracks:  live.Tracks,

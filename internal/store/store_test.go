@@ -196,17 +196,25 @@ func TestLock(t *testing.T) {
 	if s.WatcherRunning() {
 		t.Fatal("no watcher should be running")
 	}
-	l, err := s.Lock()
+	l, err := s.Lock(0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Lock(); !errors.Is(err, ErrLocked) {
+	if _, err := s.Lock(0); !errors.Is(err, ErrLocked) {
 		t.Errorf("second lock: %v", err)
 	}
 	if !s.WatcherRunning() {
 		t.Error("watcher should be reported running")
 	}
-	l.Release()
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		l.Release()
+	}()
+	next, err := s.Lock(5 * time.Second)
+	if err != nil {
+		t.Fatalf("waiting for the watcher on its way out: %v", err)
+	}
+	next.Release()
 	if s.WatcherRunning() {
 		t.Error("lock not released")
 	}
