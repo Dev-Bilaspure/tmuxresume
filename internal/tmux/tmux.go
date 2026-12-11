@@ -170,9 +170,11 @@ func (c Client) HasSession(name string) bool {
 }
 
 type Pane struct {
+	Server       string
 	SessionID    string
 	SessionName  string
 	Origin       string
+	WindowID     string
 	WindowIndex  int
 	WindowName   string
 	AutoRename   bool
@@ -189,7 +191,7 @@ type Pane struct {
 }
 
 var paneFormat = strings.Join([]string{
-	"#{session_id}", "#{session_name}", originFormat, "#{window_index}", "#{window_name}", "#{automatic-rename}",
+	"#{start_time}-#{pid}", "#{session_id}", "#{session_name}", originFormat, "#{window_id}", "#{window_index}", "#{window_name}", "#{automatic-rename}",
 	"#{window_layout}", "#{window_active}", "#{window_zoomed_flag}", "#{pane_id}", "#{pane_index}",
 	"#{pane_active}", "#{pane_pid}", "#{pane_current_path}", "#{pane_current_command}", "#{pane_title}",
 }, Sep)
@@ -213,9 +215,11 @@ func ParsePanes(out string) ([]Pane, error) {
 			return nil, fmt.Errorf("unexpected list-panes line: %q", line)
 		}
 		p := Pane{
+			Server:       r.str(),
 			SessionID:    r.str(),
 			SessionName:  r.str(),
 			Origin:       r.origin(),
+			WindowID:     r.str(),
 			WindowIndex:  r.int(),
 			WindowName:   r.str(),
 			AutoRename:   r.bool(),

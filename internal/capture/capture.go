@@ -38,11 +38,12 @@ func (c Capturer) Sessions(panes []tmux.Pane) []Session {
 			i = len(sessions)
 			index[p.SessionID] = i
 			sessions = append(sessions, Session{ID: p.SessionID, Snapshot: snapshot.Snapshot{
-				Version: snapshot.Version,
-				Session: p.SessionName,
-				Origin:  p.Origin,
-				Host:    c.Host,
-				SavedAt: c.Now,
+				Version:  snapshot.Version,
+				Session:  p.SessionName,
+				Origin:   p.Origin,
+				Instance: p.Server + p.SessionID,
+				Host:     c.Host,
+				SavedAt:  c.Now,
 			}})
 		}
 		w := window(&sessions[i].Snapshot, p)
@@ -50,7 +51,7 @@ func (c Capturer) Sessions(panes []tmux.Pane) []Session {
 		if cwd == "" {
 			cwd = p.Path
 		}
-		w.Panes = append(w.Panes, snapshot.Pane{Index: p.PaneIndex, Cwd: cwd, Active: p.PaneActive, Program: prog})
+		w.Panes = append(w.Panes, snapshot.Pane{ID: p.PaneID, Index: p.PaneIndex, Cwd: cwd, Active: p.PaneActive, Program: prog})
 	}
 	for i := range sessions {
 		sortSnapshot(&sessions[i].Snapshot)
@@ -65,6 +66,7 @@ func window(s *snapshot.Snapshot, p tmux.Pane) *snapshot.Window {
 		}
 	}
 	s.Windows = append(s.Windows, snapshot.Window{
+		ID:         p.WindowID,
 		Index:      p.WindowIndex,
 		Name:       p.WindowName,
 		AutoRename: p.AutoRename,

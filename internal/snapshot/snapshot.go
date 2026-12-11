@@ -10,15 +10,19 @@ import (
 const Version = 2
 
 type Snapshot struct {
-	Version int       `json:"version"`
-	Session string    `json:"session"`
-	Origin  string    `json:"origin,omitempty"`
-	Host    string    `json:"host,omitempty"`
-	SavedAt time.Time `json:"saved_at"`
-	Windows []Window  `json:"windows"`
+	Version int    `json:"version"`
+	Session string `json:"session"`
+	Origin  string `json:"origin,omitempty"`
+	// Instance is the running session it was taken from, within which
+	// window and pane ids are unique.
+	Instance string    `json:"instance,omitempty"`
+	Host     string    `json:"host,omitempty"`
+	SavedAt  time.Time `json:"saved_at"`
+	Windows  []Window  `json:"windows"`
 }
 
 type Window struct {
+	ID         string `json:"id,omitempty"`
 	Index      int    `json:"index"`
 	Name       string `json:"name"`
 	AutoRename bool   `json:"auto_rename,omitempty"`
@@ -29,6 +33,7 @@ type Window struct {
 }
 
 type Pane struct {
+	ID      string  `json:"id,omitempty"`
 	Index   int     `json:"index"`
 	Cwd     string  `json:"cwd"`
 	Active  bool    `json:"active,omitempty"`

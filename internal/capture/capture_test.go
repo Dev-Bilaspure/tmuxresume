@@ -68,8 +68,9 @@ func procs() *proc.Table {
 
 func pane(window, index, pid int, command string) tmux.Pane {
 	return tmux.Pane{
-		SessionID: "$1", SessionName: "schema", WindowIndex: window, WindowName: "w", Layout: "l",
-		PaneIndex: index, PID: pid, Path: "/pane", Command: command,
+		Server: "1765340000-77", SessionID: "$1", SessionName: "schema",
+		WindowID: fmt.Sprintf("@%d", window), WindowIndex: window, WindowName: "w", Layout: "l",
+		PaneID: fmt.Sprintf("%%%d%d", window, index), PaneIndex: index, PID: pid, Path: "/pane", Command: command,
 	}
 }
 
@@ -156,7 +157,10 @@ func TestSessionsGroupsAndSorts(t *testing.T) {
 	if !slices.Equal(order, []int{1, 0, 2, 0, 1}) {
 		t.Errorf("order = %v", order)
 	}
-	if s.Host != "mac" || s.Version != snapshot.Version {
+	if s.Host != "mac" || s.Version != snapshot.Version || s.Instance != "1765340000-77$1" {
 		t.Errorf("metadata not set: %+v", s)
+	}
+	if w := s.Windows[1]; w.ID != "@2" || w.Panes[0].ID != "%20" || w.Panes[1].ID != "%21" {
+		t.Errorf("ids not recorded: %+v", w)
 	}
 }
