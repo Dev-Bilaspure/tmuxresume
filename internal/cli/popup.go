@@ -46,7 +46,7 @@ func (a *app) popup(client string) error {
 		return fmt.Errorf("client size %q: %w", size, err)
 	}
 	w, h := sessionPicker(snaps, a.running()).Size()
-	_, err = a.tmux.Run("display-popup", "-c", client, "-EE",
+	_, err = a.tmux.Wait("display-popup", "-c", client, "-EE",
 		"-w", strconv.Itoa(min(w+2, cw)), "-h", strconv.Itoa(min(h+2, ch)), a.command())
 	return err
 }

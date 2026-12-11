@@ -3,6 +3,7 @@ package tmux
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -21,6 +22,9 @@ type Client struct {
 	Bin    string
 	Socket string
 	Name   string
+	// Timeout bounds each command, so a hung server can't hang tmuxresume.
+	// Zero means 10 seconds.
+	Timeout time.Duration
 }
 
 func FromEnv(name, socket string) Client {
@@ -61,10 +65,26 @@ func (c Client) Args(args ...string) []string {
 }
 
 func (c Client) Run(args ...string) (string, error) {
-	cmd := exec.Command(c.Path(), append([]string{"-u"}, c.Args(args...)...)...)
+	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(c.Timeout, 10*time.Second))
+	defer cancel()
+	return c.run(ctx, args...)
+}
+
+// Wait runs a command that waits on the user, such as display-popup, with no
+// time limit.
+func (c Client) Wait(args ...string) (string, error) {
+	return c.run(context.Background(), args...)
+}
+
+func (c Client) run(ctx context.Context, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, c.Path(), append([]string{"-u"}, c.Args(args...)...)...)
+	cmd.WaitDelay = time.Second
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
+	if ctx.Err() == context.DeadlineExceeded {
+		return "", fmt.Errorf("tmux %s: no answer from the tmux server", args[0])
+	}
 	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if strings.HasPrefix(msg, "no server running") || strings.Contains(msg, "error connecting to") {
