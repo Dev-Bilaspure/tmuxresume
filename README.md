@@ -3,8 +3,8 @@
 ![tmuxresume demo: a tmux session with a Claude Code pane is killed and brought back](demo/demo.gif)
 
 Restart your machine and get your tmux sessions back: the windows, the splits,
-the directories, and the Claude Code and Codex conversations that were running
-in them.
+the directories, and the Claude Code, Codex and OpenCode conversations that were
+running in them.
 
 ```
 $ tmuxresume ls
@@ -96,6 +96,7 @@ happens). Popups need tmux 3.2 or newer.
 | A shell                    | directory                     | a fresh shell in that directory                |
 | Claude Code                | session id, name, key flags   | `claude --resume <id>` in the session's directory |
 | Codex                      | thread id, name, key flags    | `codex resume <id>` in the thread's directory  |
+| OpenCode                   | session id, title, key flags  | `opencode --session <id>` in the session's directory |
 | An editor, pager or monitor (`vim`, `less`, `htop`, `tail -f`) | the command line | started again |
 | Anything else (`npm run dev`, `ssh`)         | the command line | typed into the pane, not run; press Enter      |
 
@@ -132,6 +133,15 @@ guessing. A Codex that hadn't started a conversation comes back as plain
 `--dangerously-bypass-approvals-and-sandbox`. This was checked against Codex
 0.175 with `test/codex/run.sh`, which runs the real CLI in Docker.
 
+OpenCode works the same way: it titles each pane `OC | <session title>`, and
+tmuxresume looks the title up in OpenCode's database, through `opencode db`,
+preferring sessions in the pane's directory. A pane whose session can't be
+told apart, or has since been deleted, comes back as plain `opencode`, where
+`/sessions` lists them; one that hadn't started a session comes back as plain
+`opencode` too. Flags carried over: `--model`, `--agent`, `--auto`, `--pure`
+and `--mini`. This was checked against OpenCode 1.19.6 with
+`test/opencode/run.sh`.
+
 Scrollback, environment variables and the state of running programs are not
 saved.
 
@@ -142,8 +152,8 @@ Every two seconds it lists the panes, looks at the process tree under each one,
 and writes a snapshot when something changed. Claude Code writes a small file
 per running instance under `~/.claude/sessions/`; that is how tmuxresume knows
 which conversation is open in which pane. If that file is missing, it falls
-back to reading `--resume` or `--session-id` from the command line. Codex is
-matched by its pane title, as described above.
+back to reading `--resume` or `--session-id` from the command line. Codex and
+OpenCode are matched by their pane titles, as described above.
 
 Shutting a machine down closes programs and windows one by one, and a naive
 recorder would faithfully save that teardown. tmuxresume saves anything that
