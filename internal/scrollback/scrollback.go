@@ -88,7 +88,7 @@ func (r *Recorder) read(p tmux.Pane) ([]byte, error) {
 	start := "-" + strconv.Itoa(r.Lines)
 	if !p.Alternate {
 		out, err := r.Tmux.Run("capture-pane", "-p", "-e", "-J", "-t", p.PaneID, "-S", start, "-E", strconv.Itoa(p.CursorY-1))
-		return Trim(out, r.Lines), err
+		return trim(out, r.Lines), err
 	}
 	history, err := r.Tmux.Run("capture-pane", "-p", "-e", "-J", "-t", p.PaneID, "-S", start, "-E", "-1")
 	if err != nil {
@@ -98,14 +98,14 @@ func (r *Recorder) read(p tmux.Pane) ([]byte, error) {
 	if history != "" {
 		screen = history + "\n" + screen
 	}
-	return Trim(screen, r.Lines), err
+	return trim(screen, r.Lines), err
 }
 
 var style = regexp.MustCompile(`\x1b\[[0-9;:]*m`)
 
-// Trim keeps the last lines of out, without the blank ones at its end, and
+// trim keeps the last lines of out, without the blank ones at its end, and
 // resets the colours afterwards so they don't run into the next prompt.
-func Trim(out string, lines int) []byte {
+func trim(out string, lines int) []byte {
 	all := strings.Split(out, "\n")
 	for i, l := range all {
 		all[i] = strings.TrimRight(l, " ")

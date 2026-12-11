@@ -135,7 +135,7 @@ func TestTrim(t *testing.T) {
 		{"colours reset", "\x1b[31mred\x1b[39m\n\x1b[0m\n", 10, "\x1b[31mred\x1b[39m\n\x1b[0m"},
 	}
 	for _, tc := range cases {
-		if got := string(Trim(tc.out, tc.lines)); got != tc.want {
+		if got := string(trim(tc.out, tc.lines)); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
 	}

@@ -32,8 +32,7 @@ type Watcher struct {
 	Grace   time.Duration
 	History int
 	Logf    func(format string, args ...any)
-	// Record is given every tracked session on each tick.
-	Record func(s capture.Session, now time.Time)
+	Record  func(s capture.Session, now time.Time)
 
 	sessions map[string]*session
 	names    map[string]string
