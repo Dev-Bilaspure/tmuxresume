@@ -24,7 +24,7 @@ const (
 	currentFile   = "current.json"
 	historyDir    = "history"
 	scrollbackDir = "scrollback"
-	stampFormat = "20060102T150405.000Z"
+	stampFormat   = "20060102T150405.000Z"
 )
 
 type Store struct {

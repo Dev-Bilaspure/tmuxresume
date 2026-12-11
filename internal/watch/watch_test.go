@@ -3,6 +3,7 @@ package watch
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -261,5 +262,21 @@ func TestStopsWhenTheServerIsReplaced(t *testing.T) {
 	}
 	if err := w.Run(context.Background(), time.Millisecond); err != nil {
 		t.Errorf("run: %v", err)
+	}
+}
+
+func TestRecordSeesTrackedSessions(t *testing.T) {
+	st := &memStore{snaps: map[string]snapshot.Snapshot{}, restoring: map[string]bool{"web": true}}
+	tm := &fakeTmux{sessions: []capture.Session{
+		{ID: "$1", Snapshot: snap("dev", "a")},
+		{ID: "$2", Snapshot: snap("scratch", "a")},
+		{ID: "$3", Snapshot: snap("web", "a")},
+	}}
+	w := newWatcher(st, tm)
+	var recorded []string
+	w.Record = func(s capture.Session, _ time.Time) { recorded = append(recorded, s.Snapshot.Session) }
+	_ = w.Tick(time.Now())
+	if !slices.Equal(recorded, []string{"dev"}) {
+		t.Errorf("recorded %v; want only tracked sessions that aren't being restored", recorded)
 	}
 }
