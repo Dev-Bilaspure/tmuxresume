@@ -54,7 +54,7 @@ func session(activity int64, panes ...tmux.Pane) capture.Session {
 }
 
 func TestRecord(t *testing.T) {
-	f := &fakeTmux{output: map[string]string{"%1": "$ make test\nFAIL\n", "%2": "claude output", "%3": "$ ls\nnotes.md\n"}}
+	f := &fakeTmux{output: map[string]string{"%1": "$ make test\nFAIL\n$ ", "%2": "claude output", "%3": "$ ls\nnotes.md\n"}}
 	store := fakeStore{}
 	r := &Recorder{Lines: 100, Gap: 5 * time.Second, Tmux: f, Store: store, Logf: t.Logf}
 	start := time.Unix(1000, 0)
@@ -73,7 +73,7 @@ func TestRecord(t *testing.T) {
 		t.Errorf("saved %q", store)
 	}
 	wantCalls := []string{
-		"capture-pane -p -e -J -t %1 -S -100 -E 2",
+		"capture-pane -p -e -J -t %1 -S -100 -E 3",
 		"capture-pane -p -e -J -t %3 -S -100 -E -1",
 		"capture-pane -p -e -J -a -t %3",
 	}
@@ -94,7 +94,7 @@ func TestRecord(t *testing.T) {
 		t.Errorf("unchanged output written again: calls %v, saved %q", f.calls, store)
 	}
 
-	f.output["%1"] = "$ make test\nok\n"
+	f.output["%1"] = "$ make test\nok\n$ "
 	r.Record(session(1025, panes[0]), start.Add(26*time.Second))
 	if store["web "+instance+" %1"] != "$ make test\nok\n" {
 		t.Errorf("new output not saved: %q", store)

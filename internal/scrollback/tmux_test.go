@@ -1,6 +1,7 @@
 package scrollback
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,7 +24,14 @@ func TestReadInTmux(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("start tmux: %v: %s", err, out)
 	}
-	t.Cleanup(func() { _, _ = c.Run("kill-server") })
+	t.Cleanup(func() {
+		_, _ = c.Run("kill-server")
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if _, err := c.Run("list-sessions"); errors.Is(err, tmux.ErrNoServer) {
+				return
+			}
+		}
+	})
 	run := func(args ...string) string {
 		t.Helper()
 		out, err := c.Run(args...)
@@ -73,6 +81,12 @@ func TestReadInTmux(t *testing.T) {
 	}
 	if n := len(lines) - 1; n != 50 {
 		t.Errorf("kept %d lines, want 50", n)
+	}
+
+	run("send-keys", "-t", "=out:", "PS1='a-long-prompt-that-wraps-over-two-rows-of-this-pane $ '; echo wrapped", "Enter")
+	got = record(settle("\nwrapped"))
+	if !strings.HasSuffix(got, "\nwrapped\n\x1b[0m") {
+		t.Errorf("a prompt wrapping over two rows was kept:\n%q", got[max(len(got)-120, 0):])
 	}
 
 	run("send-keys", "-t", "=out:", "echo ready; seq 500 600 | less", "Enter")

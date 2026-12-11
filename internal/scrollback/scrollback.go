@@ -82,13 +82,15 @@ func (r *Recorder) Record(s capture.Session, now time.Time) {
 	}
 }
 
-// read returns what the pane shows above its cursor. A full-screen program
-// such as vim is left out: what is kept is the shell it was started from.
+// read returns what the pane shows above the line its cursor is on, which
+// is usually the prompt, however many rows it wraps over. A full-screen
+// program such as vim is left out: what is kept is the shell it was started
+// from.
 func (r *Recorder) read(p tmux.Pane) ([]byte, error) {
 	start := "-" + strconv.Itoa(r.Lines)
 	if !p.Alternate {
-		out, err := r.Tmux.Run("capture-pane", "-p", "-e", "-J", "-t", p.PaneID, "-S", start, "-E", strconv.Itoa(p.CursorY-1))
-		return trim(out, r.Lines), err
+		out, err := r.Tmux.Run("capture-pane", "-p", "-e", "-J", "-t", p.PaneID, "-S", start, "-E", strconv.Itoa(p.CursorY))
+		return trim(out[:max(strings.LastIndexByte(out, '\n'), 0)], r.Lines), err
 	}
 	history, err := r.Tmux.Run("capture-pane", "-p", "-e", "-J", "-t", p.PaneID, "-S", start, "-E", "-1")
 	if err != nil {
