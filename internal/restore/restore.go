@@ -33,6 +33,9 @@ type Options struct {
 	// Pace spaces out agent launches, so a big restore doesn't start them all
 	// at once.
 	Pace time.Duration
+	// Start returns the command to start a pane with instead of the default
+	// shell, or nil. It is used to show a pane's saved output first.
+	Start func(p snapshot.Pane) []string
 }
 
 func (o *Options) fill() {
@@ -56,6 +59,9 @@ func (o *Options) fill() {
 	}
 	if o.PromptWait == 0 {
 		o.PromptWait = 3 * time.Second
+	}
+	if o.Start == nil {
+		o.Start = func(snapshot.Pane) []string { return nil }
 	}
 }
 
@@ -88,6 +94,7 @@ type builder struct {
 type launch struct {
 	pane    string
 	program snapshot.Program
+	shown   bool
 }
 
 func (b *builder) restore(windows []snapshot.Window) error {
@@ -144,11 +151,13 @@ func ReopenPane(r Runner, w snapshot.Window, i int, o Options) (string, error) {
 		return "", err
 	}
 	target, before := neighbour(w.Panes, i, open)
-	args := []string{"split-window", "-d", "-t", target, "-c", b.dir(w.Panes[i].Cwd), "-P", "-F", "#{pane_id}"}
+	args := []string{"split-window", "-d"}
 	if before {
 		args = append(args, "-b")
 	}
-	pane, err := r.Run(args...)
+	start := o.Start(w.Panes[i])
+	args = append(args, "-t", target, "-c", b.dir(w.Panes[i].Cwd), "-P", "-F", "#{pane_id}")
+	pane, err := r.Run(append(args, start...)...)
 	if err != nil {
 		return "", err
 	}
@@ -162,7 +171,7 @@ func ReopenPane(r Runner, w snapshot.Window, i int, o Options) (string, error) {
 			o.Warnf("window %s: kept the new split: %v", w.Name, err)
 		}
 	}
-	return pane, b.launch(pane, w.Panes[i].Program)
+	return pane, b.launch(launch{pane, w.Panes[i].Program, start != nil})
 }
 
 func panesOf(r Runner, window string) ([]string, error) {
@@ -199,7 +208,7 @@ func (b *builder) build(w snapshot.Window, first bool) ([]launch, string, error)
 	if err == nil {
 		focus = panes[0]
 		for j, p := range w.Panes {
-			launches = append(launches, launch{panes[j], p.Program})
+			launches = append(launches, launch{panes[j], p.Program, b.o.Start(p) != nil})
 			if p.Active {
 				focus = panes[j]
 			}
@@ -227,7 +236,7 @@ func (b *builder) launchAll(launches []launch) error {
 			}
 			agents++
 		}
-		if err := b.launch(l.pane, l.program); err != nil {
+		if err := b.launch(l); err != nil {
 			return err
 		}
 	}
@@ -251,7 +260,7 @@ func (b *builder) window(w snapshot.Window, first bool) ([]string, error) {
 		args = append(args, "-n", w.Name)
 	}
 	args = append(args, "-c", b.dir(w.Panes[0].Cwd), "-P", "-F", "#{window_index}"+tmux.Sep+"#{pane_id}")
-	out, err := b.r.Run(args...)
+	out, err := b.r.Run(append(args, b.o.Start(w.Panes[0])...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +281,8 @@ func (b *builder) window(w snapshot.Window, first bool) ([]string, error) {
 	}
 
 	for _, p := range w.Panes[1:] {
-		id, err := b.r.Run("split-window", "-d", "-t", pane, "-c", b.dir(p.Cwd), "-P", "-F", "#{pane_id}")
+		args := []string{"split-window", "-d", "-t", pane, "-c", b.dir(p.Cwd), "-P", "-F", "#{pane_id}"}
+		id, err := b.r.Run(append(args, b.o.Start(p)...)...)
 		if err != nil {
 			return panes, err
 		}
@@ -297,8 +307,8 @@ func (b *builder) dir(path string) string {
 	return b.o.Home
 }
 
-func (b *builder) launch(pane string, p snapshot.Program) error {
-	command, run := b.command(p)
+func (b *builder) launch(l launch) error {
+	command, run := b.command(l.program)
 	if command == "" {
 		return nil
 	}
@@ -306,23 +316,29 @@ func (b *builder) launch(pane string, p snapshot.Program) error {
 		b.o.Warnf("not typing %q: it contains control characters", command)
 		return nil
 	}
-	b.waitForPrompt(pane)
-	if _, err := b.r.Run("send-keys", "-t", pane, "-l", command); err != nil {
+	b.waitForPrompt(l)
+	if _, err := b.r.Run("send-keys", "-t", l.pane, "-l", command); err != nil {
 		return err
 	}
 	if !run {
 		return nil
 	}
-	_, err := b.r.Run("send-keys", "-t", pane, "Enter")
+	_, err := b.r.Run("send-keys", "-t", l.pane, "Enter")
 	return err
 }
 
 // waitForPrompt holds off typing until the pane's shell has drawn something,
 // otherwise the terminal echoes the keys and the shell then prints them again.
-func (b *builder) waitForPrompt(pane string) {
+// Below saved output, that is once the output is shown and the cursor has
+// moved off the start of the line.
+func (b *builder) waitForPrompt(l launch) {
 	for deadline := time.Now().Add(b.o.PromptWait); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		out, err := b.r.Run("display-message", "-p", "-t", pane, "#{cursor_x},#{cursor_y}")
-		if err != nil || out != "0,0" {
+		out, err := b.r.Run("display-message", "-p", "-t", l.pane, "#{cursor_x},#{cursor_y},#{"+tmux.ShownOption+"}")
+		if err != nil {
+			return
+		}
+		x, rest, _ := strings.Cut(out, ",")
+		if !l.shown && !strings.HasPrefix(out, "0,0,") || l.shown && x != "0" && strings.HasSuffix(rest, ",1") {
 			return
 		}
 	}

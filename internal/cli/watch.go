@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/config"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/scrollback"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/watch"
 )
@@ -63,10 +64,17 @@ func (a *app) watch() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
+	recorder := &scrollback.Recorder{Lines: a.cfg.Restore.Scrollback, Gap: scrollbackGap, Tmux: a.tmux, Store: a.store, Logf: logger.Printf}
+	if recorder.Lines == 0 {
+		a.dropScrollback()
+	}
 	live := &liveConfig{path: a.cfgPath, cfg: a.cfg, changed: func(old, cur config.Config) {
 		if old.Picker.Key != cur.Picker.Key {
 			a.unbindPicker(old.Picker.Key)
 			a.bindPicker(cur.Picker.Key)
+		}
+		if recorder.Lines = cur.Restore.Scrollback; recorder.Lines == 0 && old.Restore.Scrollback != 0 {
+			a.dropScrollback()
 		}
 	}}
 	w := &watch.Watcher{
@@ -77,6 +85,7 @@ func (a *app) watch() error {
 		Grace:   a.cfg.Watch.Grace,
 		History: a.cfg.Watch.History,
 		Logf:    logger.Printf,
+		Record:  recorder.Record,
 	}
 	logger.Printf("watching tmux socket %s", a.tmux.Label())
 	return w.Run(ctx, a.cfg.Watch.Interval)

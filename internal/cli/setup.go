@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -62,10 +63,16 @@ func (a *app) init(file string, yes bool) error {
 		a.warnf("tmuxresume is not on your PATH, so tmux won't be able to start it. Put it in a directory on your PATH.")
 	}
 	if !yes && !a.cfg.Restore.OnStart && a.confirm("\nBring your saved sessions back on their own whenever tmux starts?\nTheir coding agents will start without asking.") {
-		if err := a.enableRestoreOnStart(); err != nil {
+		if err := a.setConfig("restore", "on_start", "true"); err != nil {
 			return err
 		}
 		fmt.Fprintf(a.out, "Turned on restore on start in %s.\n", tildify(a.cfgPath))
+	}
+	if !yes && a.cfg.Restore.Scrollback == 0 && a.confirm("\nAlso bring back what your panes showed, such as the last test run?\nIt is kept on disk, readable only by you, and may include secrets that were printed.") {
+		if err := a.setConfig("restore", "scrollback", strconv.Itoa(defaultScrollback)); err != nil {
+			return err
+		}
+		fmt.Fprintf(a.out, "Turned on scrollback in %s: the last %d lines of each pane come back.\n", tildify(a.cfgPath), defaultScrollback)
 	}
 
 	if _, err := a.tmux.Sessions(); errors.Is(err, tmux.ErrNoServer) {
@@ -82,12 +89,12 @@ func (a *app) init(file string, yes bool) error {
 	return nil
 }
 
-func (a *app) enableRestoreOnStart() error {
+func (a *app) setConfig(table, key, value string) error {
 	data, err := os.ReadFile(a.cfgPath)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return a.writeConfig(config.Set(string(data), "restore", "on_start", "true"))
+	return a.writeConfig(config.Set(string(data), table, key, value))
 }
 
 func initPrompt(file, existing string) string {
@@ -221,6 +228,11 @@ func (a *app) doctor() {
 		check(true, "restore", "sessions come back when tmux starts")
 	} else {
 		check(true, "restore", "by hand with `tmuxresume resume` (set on_start under [restore] to automate)")
+	}
+	if n := a.cfg.Restore.Scrollback; n > 0 {
+		check(true, "scrollback", fmt.Sprintf("the last %d lines of each pane come back", n))
+	} else {
+		check(true, "scrollback", "off (set scrollback under [restore] to bring pane output back)")
 	}
 	if a.store.WatcherRunning() {
 		ok, detail := a.pickerStatus()

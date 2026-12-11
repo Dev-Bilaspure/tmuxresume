@@ -107,6 +107,9 @@ func (c Client) Version() (string, error) {
 // session they were saved from.
 const OriginOption = "@tmuxresume-origin"
 
+// ShownOption is set on a restored pane once its saved output is shown.
+const ShownOption = "@tmuxresume-shown"
+
 // A session's origin identifies it across tmux restarts: when, and as which
 // id, the session it was first saved from was created.
 var originFormat = "#{" + OriginOption + "}" + Sep + "#{session_created}#{session_id}"

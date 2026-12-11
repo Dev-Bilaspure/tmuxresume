@@ -171,6 +171,7 @@ func (a *app) rebuild(name, target string, o resumeOptions) error {
 		Runs:  a.cfg.Runs,
 		Warnf: a.warnf,
 		Pace:  o.pace,
+		Start: a.paneStart(name, snap.Instance),
 	})
 	if err != nil || o.dryRun {
 		return err
