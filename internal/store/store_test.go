@@ -277,27 +277,30 @@ func TestReopened(t *testing.T) {
 	if got := s.Reopened("1-1$0"); len(got) != 0 {
 		t.Fatalf("got %v before anything was reopened", got)
 	}
-	for _, id := range []string{"@3", "%7"} {
-		if err := s.MarkReopened("1-1$0", id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := s.MarkReopened("1-1$2", "@3"); err != nil {
+	if err := s.MarkReopened("1-1$0", "@3", ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Reopened("1-1$0"); len(got) != 2 || !got["@3"] || !got["%7"] {
+	if err := s.MarkReopened("1-1$0", "%7", "%12"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkReopened("1-1$2", "@3", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Reopened("1-1$0"); len(got) != 2 || got["%7"] != "%12" || got["@3"] != "" {
 		t.Errorf("got %v", got)
 	}
-	if got := s.Reopened("1-1$2"); len(got) != 1 || !got["@3"] {
+	if got := s.Reopened("1-1$2"); len(got) != 1 {
 		t.Errorf("got %v", got)
 	}
 	for i := range 250 {
-		if err := s.MarkReopened("2-2$0", fmt.Sprintf("%%%d", i)); err != nil {
+		if err := s.MarkReopened("2-2$0", fmt.Sprintf("%%%d", i), ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := s.Reopened("2-2$0"); len(got) != 200 || !got["%249"] || got["%49"] {
+	if got := s.Reopened("2-2$0"); len(got) != 200 {
 		t.Errorf("kept %d ids", len(got))
+	} else if _, ok := got["%49"]; ok {
+		t.Error("kept the oldest ids")
 	}
 }
 

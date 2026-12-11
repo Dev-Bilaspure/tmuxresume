@@ -281,25 +281,26 @@ func (s Store) NewServer(id string) bool {
 const reopenedFile = "reopened"
 
 // Reopened returns the windows and panes of a running session that were
-// already reopened, so they aren't offered again.
-func (s Store) Reopened(instance string) map[string]bool {
-	ids := map[string]bool{}
+// already reopened, so they aren't offered again, each with the id of the
+// pane it came back as.
+func (s Store) Reopened(instance string) map[string]string {
+	ids := map[string]string{}
 	data, _ := os.ReadFile(filepath.Join(s.Dir, reopenedFile))
 	for _, line := range strings.Split(string(data), "\n") {
-		if in, id, ok := strings.Cut(line, " "); ok && in == instance {
-			ids[id] = true
+		if f := strings.Fields(line); len(f) >= 2 && f[0] == instance {
+			ids[f[1]] = strings.Join(f[2:], "")
 		}
 	}
 	return ids
 }
 
-func (s Store) MarkReopened(instance, id string) error {
+func (s Store) MarkReopened(instance, id, as string) error {
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return err
 	}
 	path := filepath.Join(s.Dir, reopenedFile)
 	data, _ := os.ReadFile(path)
-	lines := append(strings.Split(strings.TrimSpace(string(data)), "\n"), instance+" "+id)
+	lines := append(strings.Split(strings.TrimSpace(string(data)), "\n"), strings.TrimSpace(instance+" "+id+" "+as))
 	lines = lines[max(len(lines)-200, 0):]
 	tmp, err := writeTemp(s.Dir, []byte(strings.TrimSpace(strings.Join(lines, "\n"))+"\n"))
 	if err != nil {

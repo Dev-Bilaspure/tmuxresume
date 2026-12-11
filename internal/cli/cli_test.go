@@ -536,3 +536,57 @@ func TestWriteFileKeepsSymlinksAndMode(t *testing.T) {
 		t.Errorf("left files behind: %v", entries)
 	}
 }
+
+func TestReopenTwoPanesOfAWindow(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	state := t.TempDir()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+	sock := fmt.Sprintf("tmuxresume-panes-%d", os.Getpid())
+	dirs := []string{t.TempDir(), t.TempDir(), t.TempDir()}
+	for i := range dirs {
+		dirs[i], _ = filepath.EvalSymlinks(dirs[i])
+	}
+	tmux := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("tmux", append([]string{"-L", sock}, args...)...)
+		cmd.Env = append(os.Environ(), "SHELL=/bin/sh")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	tmux("-f", "/dev/null", "new-session", "-d", "-s", "work", "-x", "160", "-y", "40", "-c", dirs[0])
+	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
+	tmux("split-window", "-h", "-t", "=work:0", "-c", dirs[1])
+	tmux("split-window", "-v", "-t", "=work:0.1", "-c", dirs[2])
+	layout := tmux("display-message", "-p", "-t", "=work:0", "#{window_layout}")
+	answer := func(input string, args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		a := &app{in: strings.NewReader(input), out: &out, errOut: &out, interactive: input != ""}
+		root := newRoot(a, "test")
+		root.SetArgs(append([]string{"-L", sock}, args...))
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out.String())
+		}
+		return out.String()
+	}
+	answer("", "save")
+	tmux("kill-pane", "-t", "=work:0.2")
+	tmux("kill-pane", "-t", "=work:0.1")
+	answer("", "save")
+	answer("\r", "reopen")
+	answer("\r", "reopen")
+	if got := tmux("list-panes", "-t", "=work:0", "-F", "#{pane_current_path}"); got != strings.Join(dirs, "\n") {
+		t.Errorf("panes came back as\n%s\nwant\n%s", got, strings.Join(dirs, "\n"))
+	}
+	cells := regexp.MustCompile(`^[0-9a-f]+,|(\d+x\d+,\d+,\d+),\d+|,"I":"%\d+"`)
+	if got := tmux("display-message", "-p", "-t", "=work:0", "#{window_layout}"); cells.ReplaceAllString(got, "$1") != cells.ReplaceAllString(layout, "$1") {
+		t.Errorf("layout %s, was %s", got, layout)
+	}
+}
