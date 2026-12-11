@@ -257,9 +257,11 @@ func (a *app) menu() (picker.Picker, func(int) error, error) {
 		a.warnf("%v", err)
 	}
 	p := sessionPicker(snaps, a.running())
+	if len(snaps) > 0 && len(items) > 0 {
+		p.Headings = map[int]string{len(snaps): "Closed recently"}
+	}
 	if len(items) > 0 {
 		p.Rows = append(p.Rows, closedRows(items)...)
-		p.Headings = map[int]string{len(snaps): "Closed recently"}
 	}
 	do := func(i int) error {
 		if i < len(snaps) {
