@@ -75,6 +75,12 @@ tmuxresume untrack scratch        stop recording a session
 tmuxresume doctor                 check that everything is wired up
 ```
 
+Inside tmux, `prefix + R` opens the same picker in a popup: arrow keys or
+`j`/`k` to move, Enter to resume or switch to a session, Esc to close. If `R`
+is already bound in your config, tmuxresume leaves it alone; choose another
+key with `key` under `[picker]` (`tmuxresume doctor` tells you when this
+happens). Popups need tmux 3.2 or newer.
+
 `resume` takes a few useful flags:
 
 - `--create` starts an empty session if nothing is saved under that name, so
@@ -164,6 +170,9 @@ history = 20      # older snapshots kept per session
 [restore]
 on_start = false                             # bring sessions back when tmux starts
 run = ["htop", "npm run dev", "tail -f *"]   # commands to start instead of just typing
+
+[picker]
+key = "R"   # prefix + key opens the session picker; "" for none
 ```
 
 `track` and `untrack` edit this file for you. The watcher picks up changes
