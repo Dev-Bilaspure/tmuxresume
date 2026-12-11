@@ -233,6 +233,18 @@ func TestRestoreOnStart(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
 	sessions := func() []string { return strings.Fields(tmux("list-sessions", "-F", "#{session_name}")) }
+	// tmux 3.3 can refuse a new server while the old one is still exiting.
+	killServer := func() {
+		t.Helper()
+		tmux("kill-server")
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			out, _ := exec.Command("tmux", "-L", sock, "list-sessions").CombinedOutput()
+			if strings.Contains(string(out), "no server running") {
+				return
+			}
+		}
+		t.Fatal("tmux server did not exit")
+	}
 	start := func() {
 		t.Helper()
 		var out bytes.Buffer
@@ -256,7 +268,7 @@ func TestRestoreOnStart(t *testing.T) {
 	if err := saver.save(nil); err != nil {
 		t.Fatal(err)
 	}
-	tmux("kill-server")
+	killServer()
 
 	tmux("new-session", "-d", "-c", work)
 	start()
@@ -269,7 +281,7 @@ func TestRestoreOnStart(t *testing.T) {
 	if got := sessions(); !slices.Equal(got, []string{"proj"}) {
 		t.Errorf("restored twice on one server: %v", got)
 	}
-	tmux("kill-server")
+	killServer()
 
 	tmux("new-session", "-d", "-s", "proj", "-c", work)
 	start()
