@@ -1,8 +1,11 @@
 package tmux
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func line(f ...string) string { return strings.Join(f, Sep) }
@@ -53,5 +56,21 @@ func TestLabel(t *testing.T) {
 		if got := tc.c.Label(); got != tc.want {
 			t.Errorf("%+v: got %s, want %s", tc.c, got, tc.want)
 		}
+	}
+}
+
+func TestRunGivesUpOnAHungServer(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "tmux")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexec sleep 10\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := Client{Bin: bin, Timeout: 100 * time.Millisecond}
+	start := time.Now()
+	_, err := c.Run("list-panes")
+	if err == nil || !strings.Contains(err.Error(), "no answer") {
+		t.Errorf("err = %v", err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Errorf("took %s", time.Since(start))
 	}
 }

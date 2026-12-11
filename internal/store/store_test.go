@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -109,6 +110,44 @@ func TestPruneKeepsHourlyAndDaily(t *testing.T) {
 	want := []string{"144h0m0s", "30h0m0s", "3h0m0s", "40m0s", "2m0s", "1m0s", "notes.json"}
 	if !slices.Equal(got, want) {
 		t.Errorf("kept %q, want %q", got, want)
+	}
+}
+
+func TestLoadFallsBackWhenDamaged(t *testing.T) {
+	var warnings []string
+	s := Store{Dir: t.TempDir(), Warnf: func(f string, a ...any) { warnings = append(warnings, fmt.Sprintf(f, a...)) }}
+	for _, name := range []string{"a", "b"} {
+		if err := s.Save(snap("dev", name), 20); err != nil {
+			t.Fatal(err)
+		}
+		past := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(filepath.Join(s.sessionDir("dev"), currentFile), past, past); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(s.sessionDir("dev"), currentFile), []byte(`{"session": "dev", "win`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.Load("dev")
+	if err != nil || got.Windows[0].Name != "a" {
+		t.Fatalf("Load = %+v, %v", got, err)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "damaged") {
+		t.Errorf("warnings = %q", warnings)
+	}
+	if snaps, err := s.List(); err != nil || len(snaps) != 1 {
+		t.Errorf("List = %+v, %v", snaps, err)
+	}
+
+	if err := s.Save(snap("solo", "x"), 20); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.sessionDir("solo"), currentFile), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Load("solo"); !errors.Is(err, errDamaged) {
+		t.Errorf("damaged with no history: %v", err)
 	}
 }
 
