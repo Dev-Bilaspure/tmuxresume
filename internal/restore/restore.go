@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -84,37 +85,140 @@ type builder struct {
 	origin string
 }
 
+type launch struct {
+	pane    string
+	program snapshot.Program
+}
+
 func (b *builder) restore(windows []snapshot.Window) error {
-	type launch struct {
-		pane    string
-		program snapshot.Program
-	}
 	var launches []launch
 	active := windows[0].Index
 	for i, w := range windows {
-		panes, err := b.window(w, i == 0)
+		l, _, err := b.build(w, i == 0)
 		if err != nil {
 			return err
 		}
-		focus := panes[0]
+		launches = append(launches, l...)
+		if w.Active {
+			active = w.Index
+		}
+	}
+	if err := b.launchAll(launches); err != nil {
+		return err
+	}
+	_, err := b.r.Run("select-window", "-t", b.target(strconv.Itoa(active)))
+	return err
+}
+
+// ReopenWindow adds a closed window back to a running session, at its old
+// index if that is free, and returns the pane to focus.
+func ReopenWindow(r Runner, session string, w snapshot.Window, o Options) (string, error) {
+	o.fill()
+	if len(w.Panes) == 0 {
+		return "", errors.New("window has no panes")
+	}
+	out, err := r.Run("list-windows", "-t", "="+session, "-F", "#{window_index}")
+	if err != nil {
+		return "", err
+	}
+	taken := strings.Fields(out)
+	for slices.Contains(taken, strconv.Itoa(w.Index)) {
+		w.Index++
+	}
+	b := builder{r: r, o: o, name: session}
+	launches, focus, err := b.build(w, false)
+	if err != nil {
+		return "", err
+	}
+	return focus, b.launchAll(launches)
+}
+
+// ReopenPane splits pane i of a window back in beside the pane that was next
+// to it, and puts the old layout back if the window's other panes are all
+// still there.
+func ReopenPane(r Runner, w snapshot.Window, i int, o Options) (string, error) {
+	o.fill()
+	b := builder{r: r, o: o}
+	open, err := panesOf(r, w.ID)
+	if err != nil {
+		return "", err
+	}
+	target, before := neighbour(w.Panes, i, open)
+	args := []string{"split-window", "-d", "-t", target, "-c", b.dir(w.Panes[i].Cwd), "-P", "-F", "#{pane_id}"}
+	if before {
+		args = append(args, "-b")
+	}
+	pane, err := r.Run(args...)
+	if err != nil {
+		return "", err
+	}
+	want := make([]string, len(w.Panes))
+	for j, p := range w.Panes {
+		want[j] = p.ID
+	}
+	want[i] = pane
+	if now, err := panesOf(r, w.ID); err == nil && slices.Equal(now, want) && w.Layout != "" {
+		if _, err := r.Run("select-layout", "-t", pane, w.Layout); err != nil {
+			o.Warnf("window %s: kept the new split: %v", w.Name, err)
+		}
+	}
+	return pane, b.launch(pane, w.Panes[i].Program)
+}
+
+func panesOf(r Runner, window string) ([]string, error) {
+	out, err := r.Run("list-panes", "-t", window, "-F", "#{pane_id}")
+	if err != nil {
+		return nil, err
+	}
+	if out == "" {
+		return nil, fmt.Errorf("window %s has no panes", window)
+	}
+	return strings.Split(out, "\n"), nil
+}
+
+func neighbour(panes []snapshot.Pane, i int, open []string) (string, bool) {
+	for j := i - 1; j >= 0; j-- {
+		if slices.Contains(open, panes[j].ID) {
+			return panes[j].ID, false
+		}
+	}
+	for j := i + 1; j < len(panes); j++ {
+		if slices.Contains(open, panes[j].ID) {
+			return panes[j].ID, true
+		}
+	}
+	return open[len(open)-1], false
+}
+
+// build creates a window and its panes. It returns what to start in them and
+// the pane to focus, and removes the window again if it fails part way.
+func (b *builder) build(w snapshot.Window, first bool) ([]launch, string, error) {
+	panes, err := b.window(w, first)
+	var launches []launch
+	focus := ""
+	if err == nil {
+		focus = panes[0]
 		for j, p := range w.Panes {
 			launches = append(launches, launch{panes[j], p.Program})
 			if p.Active {
 				focus = panes[j]
 			}
 		}
-		if _, err := b.r.Run("select-pane", "-t", focus); err != nil {
-			return err
-		}
-		if w.Zoomed && len(panes) > 1 {
-			if _, err := b.r.Run("resize-pane", "-Z", "-t", focus); err != nil {
-				return err
-			}
-		}
-		if w.Active {
-			active = w.Index
-		}
+		_, err = b.r.Run("select-pane", "-t", focus)
 	}
+	if err == nil && w.Zoomed && len(panes) > 1 {
+		_, err = b.r.Run("resize-pane", "-Z", "-t", focus)
+	}
+	if err != nil {
+		if !first && len(panes) > 0 {
+			_, _ = b.r.Run("kill-window", "-t", panes[0])
+		}
+		return nil, "", err
+	}
+	return launches, focus, nil
+}
+
+func (b *builder) launchAll(launches []launch) error {
 	agents := 0
 	for _, l := range launches {
 		if l.program.Kind == snapshot.Agent {
@@ -127,8 +231,7 @@ func (b *builder) restore(windows []snapshot.Window) error {
 			return err
 		}
 	}
-	_, err := b.r.Run("select-window", "-t", b.target(strconv.Itoa(active)))
-	return err
+	return nil
 }
 
 func (b *builder) target(index string) string {
@@ -156,26 +259,26 @@ func (b *builder) window(w snapshot.Window, first bool) ([]string, error) {
 	if !ok {
 		return nil, fmt.Errorf("unexpected tmux output %q", out)
 	}
+	panes := []string{pane}
 	if first && index != want {
 		if _, err := b.r.Run("move-window", "-s", b.target(index), "-t", b.target(want)); err != nil {
-			return nil, err
+			return panes, err
 		}
 	}
 	if first && b.origin != "" {
 		if _, err := b.r.Run("set-option", "-t", b.target(""), tmux.OriginOption, b.origin); err != nil {
-			return nil, err
+			return panes, err
 		}
 	}
 
-	panes := []string{pane}
 	for _, p := range w.Panes[1:] {
 		id, err := b.r.Run("split-window", "-d", "-t", pane, "-c", b.dir(p.Cwd), "-P", "-F", "#{pane_id}")
 		if err != nil {
-			return nil, err
+			return panes, err
 		}
 		panes = append(panes, id)
 		if _, err := b.r.Run("select-layout", "-t", pane, "tiled"); err != nil {
-			return nil, err
+			return panes, err
 		}
 	}
 	if len(panes) > 1 && w.Layout != "" {
