@@ -913,4 +913,44 @@ func TestForgetFromThePickerWithTmux(t *testing.T) {
 	if has("old") {
 		t.Error("x then y on a saved session left it saved")
 	}
+
+	tmux("new-session", "-d", "-s", "scratch")
+	run("", "save", "scratch")
+	if err := os.WriteFile(filepath.Join(state, "config.toml"), []byte(`ignore = ["scratch"]`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out = run("xy\x1b")
+	if !strings.Contains(out, "Forget scratch and its history?  y/n") || has("scratch") {
+		t.Errorf("x on a running session that isn't tracked: saved=%v\n%q", has("scratch"), out)
+	}
+}
+
+func TestForgetRefusesASaveThatChanged(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", socketDir(t))
+	a := &app{in: strings.NewReader(""), out: &bytes.Buffer{}, errOut: &bytes.Buffer{}}
+	a.store = store.Store{Dir: filepath.Join(state, "default")}
+	shown := snapshot.Snapshot{Version: snapshot.Version, Session: "web", SavedAt: time.Now().Add(-time.Minute), Windows: []snapshot.Window{{Panes: []snapshot.Pane{{Cwd: "/"}}}}}
+	if err := a.store.Save(shown, 20); err != nil {
+		t.Fatal(err)
+	}
+	shown, _ = a.store.Load("web")
+	newer := shown
+	newer.SavedAt = time.Now()
+	if err := a.store.Save(newer, 20); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.forgetSaved(shown); err == nil || !strings.Contains(err.Error(), "saved again") {
+		t.Errorf("forgot a save that changed while the picker was open: %v", err)
+	}
+	if _, err := a.store.Load("web"); err != nil {
+		t.Errorf("the newer save is gone: %v", err)
+	}
+	if err := a.forgetSaved(newer); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.forgetSaved(newer); err != nil {
+		t.Errorf("forgetting something already gone: %v", err)
+	}
 }
