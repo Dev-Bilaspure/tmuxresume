@@ -467,7 +467,12 @@ func TestReopen(t *testing.T) {
 	}
 	windows := func() string { return tmux("list-windows", "-t", "=work", "-F", "#{window_index}:#{window_name}") }
 
-	answer("", "save")
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		answer("", "save")
+		if out := answer("", "show", "work"); strings.Contains(out, "command  sleep 300") && strings.Contains(out, "command  sleep 301") {
+			break
+		}
+	}
 	if out := answer("", "reopen"); !strings.Contains(out, "Nothing closed") {
 		t.Errorf("reopen with nothing closed:\n%s", out)
 	}
