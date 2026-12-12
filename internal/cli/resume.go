@@ -48,6 +48,8 @@ func resumeCmd(a *app) *cobra.Command {
 			switch {
 			case o.all && len(args) > 0:
 				return errors.New("--all rebuilds every saved session; leave out the name")
+			case o.all && (o.as != "" || o.snapshot != "" || o.create):
+				return errors.New("--all can't be combined with --as, --snapshot or --create")
 			case o.all:
 				return a.resumeAll(o)
 			case len(args) == 0:
@@ -67,9 +69,6 @@ func resumeCmd(a *app) *cobra.Command {
 	f.BoolVar(&o.dryRun, "dry-run", false, "print the tmux commands instead of running them")
 	_ = cmd.RegisterFlagCompletionFunc("snapshot", a.completeSnapshots)
 	_ = cmd.RegisterFlagCompletionFunc("as", cobra.NoFileCompletions)
-	for _, flag := range []string{"as", "snapshot", "create"} {
-		cmd.MarkFlagsMutuallyExclusive("all", flag)
-	}
 	return cmd
 }
 
@@ -82,10 +81,10 @@ func (a *app) resume(name string, o resumeOptions) error {
 		if err := a.lockedRebuild(name, target, o); err != nil {
 			return err
 		}
+	case o.as != "":
+		return fmt.Errorf("a session named %s is already running; pick another name for --as", target)
 	case o.snapshot != "":
 		return fmt.Errorf("%s is running; rebuild the snapshot under another name with --as", target)
-	case o.as != "":
-		return fmt.Errorf("a session named %s is already running", target)
 	case a.wantsReplaced(name):
 		return a.replace(name, o)
 	}
