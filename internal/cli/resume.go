@@ -53,6 +53,8 @@ func resumeCmd(a *app) *cobra.Command {
 				return errors.New("--all can't be combined with --as, --snapshot or --create")
 			case o.all:
 				return a.resumeAll(o)
+			case len(args) == 0 && (o.as != "" || o.snapshot != "" || o.create):
+				return errors.New("--as, --snapshot and --create need a session name, as in tmuxresume resume web --as web-2")
 			case len(args) == 0:
 				return a.pick()
 			case strings.ContainsAny(o.as, ".:"):

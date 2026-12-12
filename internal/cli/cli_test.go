@@ -194,6 +194,8 @@ func TestEndToEnd(t *testing.T) {
 		{[]string{"resume", "--all", "work"}, "--all"},
 		{[]string{"resume", "--all", "--as", "x"}, "--all"},
 		{[]string{"resume", "work", "--as", "a.b"}, "can't contain"},
+		{[]string{"resume", "--as", "web-2"}, "need a session name"},
+		{[]string{"resume", "--snapshot", "20261209T084758.562Z"}, "need a session name"},
 	} {
 		if out, err := execute(tc.args...); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%v: got %v, want an error saying %q\n%s", tc.args, err, tc.want, out)
@@ -974,5 +976,24 @@ func TestForgetRefusesASaveThatChanged(t *testing.T) {
 	}
 	if err := a.forgetSaved(newer); err != nil {
 		t.Errorf("forgetting something already gone: %v", err)
+	}
+}
+
+func TestCompletionScriptIgnoresABrokenConfig(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "config.toml")
+	if err := os.WriteFile(cfgPath, []byte("track = ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", cfgPath)
+	for _, sh := range []string{"bash", "zsh", "fish"} {
+		var out bytes.Buffer
+		root := newRoot(&app{in: strings.NewReader(""), out: &out, errOut: &out}, "test")
+		root.SetOut(&out)
+		root.SetArgs([]string{"completion", sh})
+		if err := root.Execute(); err != nil || !strings.Contains(out.String(), "tmuxresume") {
+			t.Errorf("%s: %v\n%.200s", sh, err, out.String())
+		}
 	}
 }
