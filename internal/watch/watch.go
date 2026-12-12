@@ -17,6 +17,7 @@ type Store interface {
 	Save(s snapshot.Snapshot, keep int) error
 	Rename(from, to string) (bool, error)
 	Restoring(name string) bool
+	Saved(name string) bool
 }
 
 // ErrServerGone means another tmux server now answers on the watched socket.
@@ -133,6 +134,9 @@ func ShouldCommit(committed *snapshot.Snapshot, observed snapshot.Snapshot, stab
 
 func (w *Watcher) session(name string) *session {
 	if s, ok := w.sessions[name]; ok {
+		if s.committed != nil && !w.Store.Saved(name) {
+			s.committed = nil
+		}
 		return s
 	}
 	s := &session{}

@@ -406,3 +406,22 @@ func TestDotNamesStayInsideTheStore(t *testing.T) {
 		t.Errorf("forgetting .. took other sessions with it: %v", err)
 	}
 }
+
+func TestSaved(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	if s.Saved("dev") {
+		t.Fatal("nothing saved yet")
+	}
+	if err := s.Save(snap("dev", "w"), 5); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Saved("dev") {
+		t.Error("saved session not reported")
+	}
+	if err := s.Forget("dev"); err != nil {
+		t.Fatal(err)
+	}
+	if s.Saved("dev") {
+		t.Error("forgotten session still reported")
+	}
+}

@@ -3,7 +3,6 @@
 package proc
 
 import (
-	"errors"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -19,8 +18,4 @@ func args(pid int) ([]string, error) {
 		return nil, err
 	}
 	return strings.Fields(string(out)), nil
-}
-
-func environ(int) ([]string, error) {
-	return nil, errors.New("reading another process's environment isn't supported here")
 }

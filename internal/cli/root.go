@@ -34,7 +34,10 @@ func newRoot(a *app, version string) *cobra.Command {
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		PersistentPreRunE: func(*cobra.Command, []string) error {
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			if p := cmd.Parent(); p != nil && p.Name() == "completion" {
+				return nil
+			}
 			return a.setup(socketName, socketPath)
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {

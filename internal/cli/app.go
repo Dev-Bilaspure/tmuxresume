@@ -58,7 +58,17 @@ func (a *app) capture() ([]capture.Session, error) {
 		return nil, err
 	}
 	host, _ := os.Hostname()
-	return capture.Capturer{Procs: procs, Agents: agent.Load(), Host: host, Now: time.Now()}.Sessions(panes), nil
+	c := capture.Capturer{Procs: procs, Agents: agent.Load(), Host: host, Now: time.Now(), Path: a.panePath()}
+	return c.Sessions(panes), nil
+}
+
+// panePath is the PATH tmux starts new panes with.
+func (a *app) panePath() string {
+	out, err := a.tmux.Run("show-environment", "-g", "PATH")
+	if path, ok := strings.CutPrefix(out, "PATH="); ok && err == nil {
+		return path
+	}
+	return ""
 }
 
 func (a *app) load(name, id string) (snapshot.Snapshot, error) {
@@ -74,6 +84,10 @@ func (a *app) load(name, id string) (snapshot.Snapshot, error) {
 
 func (a *app) running() map[string]tmux.Session {
 	sessions, _ := a.tmux.Sessions()
+	return byName(sessions)
+}
+
+func byName(sessions []tmux.Session) map[string]tmux.Session {
 	running := map[string]tmux.Session{}
 	for _, s := range sessions {
 		running[s.Name] = s
@@ -146,7 +160,7 @@ func savedAt(t time.Time) string {
 
 func stamp(t, now time.Time) string {
 	t = t.Local()
-	if t.Year() != now.Year() {
+	if t.Year() != now.Local().Year() {
 		return t.Format("Jan 2 2006 at 15:04:05")
 	}
 	return t.Format("Jan 2 at 15:04:05")

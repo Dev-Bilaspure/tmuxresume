@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
 )
 
 // A suggestion is a word to offer on Tab, and what it is.
@@ -38,27 +39,49 @@ func (a *app) complete(source func(a *app) []suggestion, many bool) cobra.Comple
 }
 
 // prepare sets the app up for the tmux server named on the command line. The
-// usual setup runs before completion has read -L and -S.
+// usual setup runs before completion has read -L and -S. A hung server gives
+// up quickly, since someone is waiting on Tab.
 func (a *app) prepare(cmd *cobra.Command) error {
-	return a.setup(cmd.Flag("socket-name").Value.String(), cmd.Flag("socket-path").Value.String())
+	err := a.setup(cmd.Flag("socket-name").Value.String(), cmd.Flag("socket-path").Value.String())
+	a.tmux.Timeout = 2 * time.Second
+	return err
 }
 
 func savedSessions(a *app) []suggestion {
+	return saved(a, a.running())
+}
+
+func runningSessions(a *app) []suggestion {
+	sessions, _ := a.tmux.Sessions()
+	return live(a, sessions)
+}
+
+func anySessions(a *app) []suggestion {
+	sessions, _ := a.tmux.Sessions()
+	out := live(a, sessions)
+	for _, s := range saved(a, byName(sessions)) {
+		if !slices.ContainsFunc(out, func(o suggestion) bool { return o.name == s.name }) {
+			out = append(out, s)
+		}
+	}
+	slices.SortFunc(out, func(x, y suggestion) int { return strings.Compare(x.name, y.name) })
+	return out
+}
+
+func saved(a *app, running map[string]tmux.Session) []suggestion {
 	snaps, _ := a.store.List()
-	running := a.running()
 	var out []suggestion
 	for _, s := range snaps {
 		about := contentsOf(s, false) + ", saved " + ago(time.Since(s.SavedAt))
-		if status(s, running) != "saved" {
-			about += ", " + status(s, running)
+		if st := status(s, running); st != "saved" {
+			about += ", " + st
 		}
 		out = append(out, suggestion{s.Session, about})
 	}
 	return out
 }
 
-func runningSessions(a *app) []suggestion {
-	sessions, _ := a.tmux.Sessions()
+func live(a *app, sessions []tmux.Session) []suggestion {
 	var out []suggestion
 	for _, s := range sessions {
 		about := count(s.Windows, "window") + ", running"
@@ -67,17 +90,6 @@ func runningSessions(a *app) []suggestion {
 		}
 		out = append(out, suggestion{s.Name, about})
 	}
-	return out
-}
-
-func anySessions(a *app) []suggestion {
-	out := runningSessions(a)
-	for _, s := range savedSessions(a) {
-		if !slices.ContainsFunc(out, func(o suggestion) bool { return o.name == s.name }) {
-			out = append(out, s)
-		}
-	}
-	slices.SortFunc(out, func(x, y suggestion) int { return strings.Compare(x.name, y.name) })
 	return out
 }
 

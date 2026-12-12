@@ -1,6 +1,8 @@
 package capture
 
 import (
+	"bufio"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,7 +21,6 @@ type Processes interface {
 	Descendants(pid int) []int
 	Name(pid int) string
 	Args(pid int) []string
-	Getenv(pid int, key string) string
 }
 
 type Capturer struct {
@@ -27,6 +28,9 @@ type Capturer struct {
 	Agents []agent.Agent
 	Host   string
 	Now    time.Time
+	// Path is the PATH a new tmux pane starts with, which is what a
+	// rebuilt pane's shell will search.
+	Path string
 }
 
 type Session struct {
@@ -118,41 +122,75 @@ func (c Capturer) program(p tmux.Pane) (snapshot.Program, string) {
 	if len(args) == 0 {
 		return snapshot.Program{Kind: snapshot.Shell}, ""
 	}
-	return snapshot.Program{Kind: snapshot.Command, Command: c.asTyped(fg, args, p.Path)}, ""
+	return snapshot.Program{Kind: snapshot.Command, Command: c.asTyped(args, p.Path)}, ""
 }
 
 var interpreter = regexp.MustCompile(`^(node|nodejs|bun|python[0-9.]*|ruby|perl|php|sh|bash|zsh|dash|ksh)$`)
 
 // asTyped returns a command the way it was most likely typed. A script run
-// by an interpreter, such as `node /…/bin/pnpm dev`, becomes `pnpm dev` when
-// that name on the program's own PATH is the very same file. It then reads as
-// typed, and keeps working after a version manager moves to a new interpreter.
-func (c Capturer) asTyped(pid int, args []string, cwd string) []string {
+// by its interpreter, such as `node /…/bin/pnpm dev`, becomes `pnpm dev` when
+// a new pane would find that very file by name and run it with the same
+// interpreter. It then reads as typed, and keeps working after a version
+// manager moves to a new interpreter. A script found only through a PATH set
+// up later, as by a virtualenv, keeps its full command.
+func (c Capturer) asTyped(args []string, cwd string) []string {
 	if len(args) < 2 || !interpreter.MatchString(filepath.Base(args[0])) {
 		return args
 	}
 	script, name := args[1], filepath.Base(args[1])
 	if !filepath.IsAbs(script) {
+		if cwd == "" {
+			return args
+		}
 		script = filepath.Join(cwd, script)
 	}
-	found := lookPath(name, c.Procs.Getenv(pid, "PATH"))
-	if found == "" || !sameFile(found, script) {
+	found := lookPath(name, c.Path, cwd)
+	if found == "" || !sameFile(found, script) || shebang(script) != filepath.Base(args[0]) {
 		return args
 	}
 	return append([]string{name}, args[2:]...)
 }
 
-func lookPath(name, path string) string {
-	for _, dir := range filepath.SplitList(path) {
-		if !filepath.IsAbs(dir) {
-			continue
+// lookPath finds name the way a shell would, including relative PATH
+// entries, which are taken from dir.
+func lookPath(name, path, dir string) string {
+	for _, entry := range filepath.SplitList(path) {
+		if !filepath.IsAbs(entry) {
+			if dir == "" {
+				return ""
+			}
+			entry = filepath.Join(dir, entry)
 		}
-		file := filepath.Join(dir, name)
+		file := filepath.Join(entry, name)
 		if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
 			return file
 		}
 	}
 	return ""
+}
+
+// shebang returns the name of the interpreter a script asks for on its
+// first line, as in #!/usr/bin/env node or #!/bin/bash.
+func shebang(script string) string {
+	f, err := os.Open(script)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	line, _ := bufio.NewReader(io.LimitReader(f, 256)).ReadString('\n')
+	words := strings.Fields(strings.TrimPrefix(line, "#!"))
+	if !strings.HasPrefix(line, "#!") || len(words) == 0 {
+		return ""
+	}
+	if filepath.Base(words[0]) == "env" {
+		for _, w := range words[1:] {
+			if !strings.HasPrefix(w, "-") && !strings.Contains(w, "=") {
+				return filepath.Base(w)
+			}
+		}
+		return ""
+	}
+	return filepath.Base(words[0])
 }
 
 func sameFile(a, b string) bool {

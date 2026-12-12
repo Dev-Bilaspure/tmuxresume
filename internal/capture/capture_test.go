@@ -80,7 +80,7 @@ func procs() *proc.Table {
 		{PID: 140, PPID: 1, Name: "zsh"},
 		{PID: 141, PPID: 140, Name: "claude"},
 		{PID: 150, PPID: 1, Name: "bash"},
-	}, func(pid int) ([]string, error) { return argv[pid], nil }, nil)
+	}, func(pid int) ([]string, error) { return argv[pid], nil })
 }
 
 func pane(window, index, pid int, command string) tmux.Pane {
@@ -228,31 +228,42 @@ func TestOutermostAgentWins(t *testing.T) {
 }
 
 func TestCommandsAsTyped(t *testing.T) {
-	bin, other := t.TempDir(), t.TempDir()
-	for _, f := range []string{filepath.Join(bin, "pnpm"), filepath.Join(bin, "aws"), filepath.Join(other, "pnpm")} {
-		if err := os.WriteFile(f, []byte("#!/usr/bin/env node\n"), 0o755); err != nil {
+	bin, venv, here := t.TempDir(), t.TempDir(), t.TempDir()
+	script := func(path, interpreter string) string {
+		t.Helper()
+		if err := os.WriteFile(path, []byte("#!"+interpreter+"\nexit 0\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
+		return path
 	}
-	if err := os.Symlink(filepath.Join(bin, "pnpm"), filepath.Join(other, "pnpm-link")); err != nil {
+	pnpm := script(bin+"/pnpm", "/usr/bin/env node")
+	aws := script(bin+"/aws", "/usr/bin/python3.12")
+	tool := script(bin+"/tool", "/usr/bin/env python3")
+	deploy := script(bin+"/deploy", "/bin/bash")
+	flask := script(venv+"/flask", venv+"/python3")
+	script(here+"/pnpm", "/usr/bin/env node")
+	if err := os.Symlink(pnpm, bin+"/pnpm-link"); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
 		name string
 		args []string
 		path string
+		cwd  string
 		want []string
 	}{
-		{"pnpm under nvm", []string{"node", bin + "/pnpm", "dev"}, bin, []string{"pnpm", "dev"}},
-		{"a python tool", []string{"/usr/bin/python3.12", bin + "/aws", "s3", "ls"}, bin, []string{"aws", "s3", "ls"}},
-		{"through a symlink on PATH", []string{"node", other + "/pnpm-link", "dev"}, other, []string{"pnpm-link", "dev"}},
-		{"the name runs a different file", []string{"node", bin + "/pnpm", "dev"}, other + ":" + bin, []string{"node", bin + "/pnpm", "dev"}},
-		{"not on PATH", []string{"node", bin + "/pnpm", "dev"}, "/usr/bin", []string{"node", bin + "/pnpm", "dev"}},
-		{"PATH unreadable", []string{"node", bin + "/pnpm", "dev"}, "", []string{"node", bin + "/pnpm", "dev"}},
-		{"an option before the script", []string{"node", "--inspect", bin + "/pnpm"}, bin, []string{"node", "--inspect", bin + "/pnpm"}},
-		{"not an interpreter", []string{"vim", bin + "/pnpm"}, bin, []string{"vim", bin + "/pnpm"}},
-		{"a script in the pane's directory", []string{"bash", "./pnpm", "x"}, bin, []string{"pnpm", "x"}},
-		{"a relative PATH entry", []string{"node", bin + "/pnpm"}, ".", []string{"node", bin + "/pnpm"}},
+		{"pnpm under nvm", []string{"node", pnpm, "dev"}, bin, here, []string{"pnpm", "dev"}},
+		{"a python tool", []string{"/usr/bin/python3.12", aws, "s3", "ls"}, bin, here, []string{"aws", "s3", "ls"}},
+		{"a shell script", []string{"/bin/bash", deploy, "prod"}, bin, here, []string{"deploy", "prod"}},
+		{"through a symlink on PATH", []string{"node", bin + "/pnpm-link", "dev"}, bin, here, []string{"pnpm-link", "dev"}},
+		{"a virtualenv a new pane doesn't have", []string{venv + "/python3", flask, "run"}, bin, here, []string{venv + "/python3", flask, "run"}},
+		{"an interpreter other than the script's", []string{"python3.12", tool, "x"}, bin, here, []string{"python3.12", tool, "x"}},
+		{"the name finds another file first", []string{"node", pnpm, "dev"}, ".:" + bin, here, []string{"node", pnpm, "dev"}},
+		{"a relative entry that finds it", []string{"node", "./pnpm"}, ".", here, []string{"pnpm"}},
+		{"a relative script in an unknown directory", []string{"node", "./pnpm"}, ".", "", []string{"node", "./pnpm"}},
+		{"no PATH", []string{"node", pnpm, "dev"}, "", here, []string{"node", pnpm, "dev"}},
+		{"an option before the script", []string{"node", "--inspect", pnpm}, bin, here, []string{"node", "--inspect", pnpm}},
+		{"not an interpreter", []string{"vim", pnpm}, bin, here, []string{"vim", pnpm}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -262,10 +273,9 @@ func TestCommandsAsTyped(t *testing.T) {
 						return tc.args, nil
 					}
 					return []string{"zsh"}, nil
-				},
-				func(int) ([]string, error) { return []string{"PATH=" + tc.path}, nil })
-			p := tmux.Pane{SessionID: "$1", SessionName: "s", PaneID: "%1", PID: 2, Path: bin, Command: filepath.Base(tc.args[0])}
-			got := Capturer{Procs: procs}.Sessions([]tmux.Pane{p})[0].Snapshot.Windows[0].Panes[0].Program.Command
+				})
+			p := tmux.Pane{SessionID: "$1", SessionName: "s", PaneID: "%1", PID: 2, Path: tc.cwd, Command: filepath.Base(tc.args[0])}
+			got := Capturer{Procs: procs, Path: tc.path}.Sessions([]tmux.Pane{p})[0].Snapshot.Windows[0].Panes[0].Program.Command
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
@@ -312,7 +322,7 @@ func TestCommandAsTypedForARealProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := tmux.Pane{SessionID: "$1", SessionName: "s", PaneID: "%1", PID: cmd.Process.Pid, Path: bin, Command: "node"}
-		got = Capturer{Procs: procs}.Sessions([]tmux.Pane{p})[0].Snapshot.Windows[0].Panes[0].Program.Command
+		got = Capturer{Procs: procs, Path: bin + ":/usr/bin:/bin"}.Sessions([]tmux.Pane{p})[0].Snapshot.Windows[0].Panes[0].Program.Command
 		if slices.Equal(got, []string{"devserver", "--port", "3000"}) {
 			return
 		}

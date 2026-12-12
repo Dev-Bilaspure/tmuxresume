@@ -83,7 +83,7 @@ func forgetCmd(a *app) *cobra.Command {
 				fmt.Fprintf(a.out, "Forgot %s\n", name)
 			}
 			if a.store.WatcherRunning() {
-				fmt.Fprintln(a.out, "A forgotten session that is still running and tracked is saved again when it next changes; untrack it to stop that.")
+				fmt.Fprintln(a.out, "A forgotten session that is still running and tracked is saved again by the watcher; untrack it to stop that.")
 			}
 			return nil
 		},
@@ -112,6 +112,15 @@ func (a *app) setTracking(names []string, track bool) error {
 		return err
 	}
 	trackList, ignore := tracking(a.cfg, names, track)
+	if track {
+		for _, n := range names {
+			for _, pattern := range ignore {
+				if config.Match(pattern, n) {
+					return fmt.Errorf("%s is ignored by %q under ignore in %s; remove that first", n, pattern, tildify(a.cfgPath))
+				}
+			}
+		}
+	}
 	content, err := config.SetList(string(data), "track", trackList)
 	if err != nil {
 		return fmt.Errorf("%s: %w", a.cfgPath, err)
@@ -135,30 +144,35 @@ func (a *app) setTracking(names []string, track bool) error {
 	return nil
 }
 
-// tracking works out the new track and ignore lists. Tracking a session that
-// was only ignored just stops ignoring it, so it undoes an untrack. Otherwise
-// the first explicit track replaces the default "track everything".
+// tracking works out the new track and ignore lists. Tracking sessions that
+// were only ignored just stops ignoring them, so it undoes an untrack.
+// Otherwise the first explicit track replaces the default "track everything".
 func tracking(cfg config.Config, names []string, track bool) (trackList, ignore []string) {
 	trackList, ignore = slices.Clone(cfg.Track), slices.Clone(cfg.Ignore)
-	for _, n := range names {
-		if track {
-			ignored := slices.Contains(ignore, n)
-			ignore = slices.DeleteFunc(ignore, func(s string) bool { return s == n })
-			if ignored && (config.Config{Track: trackList, Ignore: ignore}).Tracks(n) {
-				continue
+	if !track {
+		for _, n := range names {
+			trackList = slices.DeleteFunc(trackList, func(s string) bool { return s == n })
+			if (config.Config{Track: trackList, Ignore: ignore}).Tracks(n) {
+				ignore = append(ignore, n)
 			}
-			if slices.Equal(trackList, config.Default().Track) {
-				trackList = nil
-			}
-			if !slices.Contains(trackList, n) {
-				trackList = append(trackList, n)
-			}
-			continue
 		}
-		trackList = slices.DeleteFunc(trackList, func(s string) bool { return s == n })
-		probe := config.Config{Track: trackList, Ignore: ignore}
-		if probe.Tracks(n) {
-			ignore = append(ignore, n)
+		return trackList, ignore
+	}
+	undo := true
+	for _, n := range names {
+		undo = undo && slices.Contains(ignore, n)
+		ignore = slices.DeleteFunc(ignore, func(s string) bool { return s == n })
+	}
+	probe := config.Config{Track: trackList, Ignore: ignore}
+	if undo && !slices.ContainsFunc(names, func(n string) bool { return !probe.Tracks(n) }) {
+		return trackList, ignore
+	}
+	if slices.Equal(trackList, config.Default().Track) {
+		trackList = nil
+	}
+	for _, n := range names {
+		if !slices.Contains(trackList, n) {
+			trackList = append(trackList, n)
 		}
 	}
 	return trackList, ignore

@@ -53,6 +53,8 @@ func resumeCmd(a *app) *cobra.Command {
 				return errors.New("--all can't be combined with --as, --snapshot or --create")
 			case o.all:
 				return a.resumeAll(o)
+			case len(args) == 0 && (o.as != "" || o.snapshot != "" || o.create):
+				return errors.New("--as, --snapshot and --create need a session name, as in tmuxresume resume web --as web-2")
 			case len(args) == 0:
 				return a.pick()
 			case strings.ContainsAny(o.as, ".:"):
@@ -291,7 +293,7 @@ func (a *app) menu() (picker.Picker, func(int) error, error) {
 			if i >= len(snaps) {
 				return "", false
 			}
-			return forgetQuestion(snaps[i], running)
+			return forgetQuestion(snaps[i], running, a.cfg.Tracks)
 		},
 		Do: func(i int) error {
 			if err := a.forgetSaved(snaps[i]); err != nil {
@@ -312,21 +314,32 @@ func (a *app) menu() (picker.Picker, func(int) error, error) {
 
 // forgetQuestion asks before forgetting a saved session, or says why a
 // running one can't be: the watcher would only save it again.
-func forgetQuestion(s snapshot.Snapshot, running map[string]tmux.Session) (string, bool) {
+func forgetQuestion(s snapshot.Snapshot, running map[string]tmux.Session, tracks func(string) bool) (string, bool) {
 	switch status(s, running) {
 	case "running":
-		return s.Session + " is running; close it in tmux first", false
+		if tracks(s.Session) {
+			return s.Session + " is running; close it in tmux first", false
+		}
 	case "saved (name in use)":
 		return "Forget the saved " + s.Session + "? The running one stays.  y/n", true
 	}
 	return "Forget " + s.Session + " and its history?  y/n", true
 }
 
-// forgetSaved forgets a session, checking again that it hasn't started
-// running since the picker opened.
+// forgetSaved forgets a session after checking again, since the picker
+// opened, that it hasn't been saved since or started being recorded.
 func (a *app) forgetSaved(s snapshot.Snapshot) error {
-	if status(s, a.running()) == "running" || a.store.Restoring(s.Session) {
-		return fmt.Errorf("%s is running now; close it in tmux first", s.Session)
+	now, err := a.store.Load(s.Session)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil
+	case err != nil:
+		return err
+	case !now.SavedAt.Equal(s.SavedAt) || now.Origin != s.Origin:
+		return fmt.Errorf("%s was saved again; open the picker again", s.Session)
+	}
+	if _, ok := forgetQuestion(now, a.running(), a.cfg.Tracks); !ok || a.store.Restoring(s.Session) {
+		return fmt.Errorf("%s is running; close it in tmux first", s.Session)
 	}
 	if err := a.store.Forget(s.Session); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
