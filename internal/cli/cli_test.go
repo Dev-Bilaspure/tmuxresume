@@ -151,15 +151,19 @@ func TestEndToEnd(t *testing.T) {
 	if err := exec.Command("tmux", "-L", sock, "has-session", "-t", "=copy").Run(); err != nil {
 		t.Error("restored session is not running")
 	}
-	for _, args := range [][]string{
-		{"resume", "work", "--as", "copy"},
-		{"resume", "work", "--snapshot", "20261209T084758.562Z"},
-		{"resume", "--all", "work"},
-		{"resume", "--all", "--as", "x"},
-		{"resume", "work", "--as", "a.b"},
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"resume", "work", "--as", "copy"}, "a session named copy is already running; pick another name for --as"},
+		{[]string{"resume", "work", "--snapshot", "20261209T084758.562Z", "--as", "copy"}, "a session named copy is already running"},
+		{[]string{"resume", "work", "--snapshot", "20261209T084758.562Z"}, "work is running; rebuild the snapshot under another name with --as"},
+		{[]string{"resume", "--all", "work"}, "--all"},
+		{[]string{"resume", "--all", "--as", "x"}, "--all"},
+		{[]string{"resume", "work", "--as", "a.b"}, "can't contain"},
 	} {
-		if out, err := execute(args...); err == nil {
-			t.Errorf("%v should fail:\n%s", args, out)
+		if out, err := execute(tc.args...); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%v: got %v, want an error saying %q\n%s", tc.args, err, tc.want, out)
 		}
 	}
 
