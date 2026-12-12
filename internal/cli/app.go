@@ -58,7 +58,17 @@ func (a *app) capture() ([]capture.Session, error) {
 		return nil, err
 	}
 	host, _ := os.Hostname()
-	return capture.Capturer{Procs: procs, Agents: agent.Load(), Host: host, Now: time.Now()}.Sessions(panes), nil
+	c := capture.Capturer{Procs: procs, Agents: agent.Load(), Host: host, Now: time.Now(), Path: a.panePath()}
+	return c.Sessions(panes), nil
+}
+
+// panePath is the PATH tmux starts new panes with.
+func (a *app) panePath() string {
+	out, err := a.tmux.Run("show-environment", "-g", "PATH")
+	if path, ok := strings.CutPrefix(out, "PATH="); ok && err == nil {
+		return path
+	}
+	return ""
 }
 
 func (a *app) load(name, id string) (snapshot.Snapshot, error) {

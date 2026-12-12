@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
-	"runtime"
 	"slices"
 	"testing"
 )
@@ -21,19 +20,8 @@ func TestTable(t *testing.T) {
 			return []string{"node", "server.js"}, nil
 		}
 		return nil, errors.New("denied")
-	}, func(pid int) ([]string, error) {
-		if pid == 12 {
-			return []string{"HOME=/home/me", "PATH=/usr/local/bin:/usr/bin", "PATH=/later"}, nil
-		}
-		return nil, errors.New("denied")
 	})
 
-	if got := tab.Getenv(12, "PATH"); got != "/usr/local/bin:/usr/bin" {
-		t.Errorf("Getenv = %q", got)
-	}
-	if got := tab.Getenv(11, "PATH"); got != "" {
-		t.Errorf("Getenv of an unreadable environment = %q", got)
-	}
 	if got := tab.Children(10); !slices.Equal(got, []int{11, 12}) {
 		t.Errorf("Children = %v", got)
 	}
@@ -67,18 +55,19 @@ func TestParseProcArgs(t *testing.T) {
 	var b []byte
 	b = binary.LittleEndian.AppendUint32(b, 3)
 	b = append(b, "/usr/local/bin/claude\x00\x00\x00\x00claude\x00--model\x00opus\x00HOME=/x\x00PATH=/bin\x00\x00ptr_munge=1\x00"...)
-	got, env, err := parseProcArgs(b)
+	got, err := parseProcArgs(b)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"claude", "--model", "opus"}; !slices.Equal(got, want) {
 		t.Errorf("args %q", got)
 	}
-	if want := []string{"HOME=/x", "PATH=/bin"}; !slices.Equal(env, want) {
-		t.Errorf("env %q", env)
-	}
-	if _, _, err := parseProcArgs([]byte{1}); err == nil {
+	if _, err := parseProcArgs([]byte{1}); err == nil {
 		t.Error("expected error on short buffer")
+	}
+	huge := binary.LittleEndian.AppendUint32(nil, 0x7fffffff)
+	if got, err := parseProcArgs(append(huge, "/bin/x\x00x\x00"...)); err != nil || !slices.Equal(got, []string{"x"}) {
+		t.Errorf("an absurd argument count: %q %v", got, err)
 	}
 }
 
@@ -93,15 +82,10 @@ func TestLoadFindsSelf(t *testing.T) {
 	if len(tab.Args(os.Getpid())) == 0 {
 		t.Error("no args for own process")
 	}
-	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
-		if got := tab.Getenv(os.Getpid(), "PATH"); got != os.Getenv("PATH") {
-			t.Errorf("own PATH read as %q, want %q", got, os.Getenv("PATH"))
-		}
-	}
 }
 
 func TestTableSurvivesALoop(t *testing.T) {
-	table := NewTable([]Entry{{PID: 2, PPID: 3, Name: "a"}, {PID: 3, PPID: 2, Name: "b"}}, func(int) ([]string, error) { return nil, nil }, nil)
+	table := NewTable([]Entry{{PID: 2, PPID: 3, Name: "a"}, {PID: 3, PPID: 2, Name: "b"}}, func(int) ([]string, error) { return nil, nil })
 	if got := table.Descendants(2); len(got) != 1 || got[0] != 3 {
 		t.Errorf("descendants %v", got)
 	}
