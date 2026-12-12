@@ -300,7 +300,7 @@ func sessionPicker(snaps []snapshot.Snapshot, running map[string]tmux.Session) p
 	var b strings.Builder
 	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	for _, s := range snaps {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", s.Session, contentsOf(s), ago(time.Since(s.SavedAt)), status(s, running))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", s.Session, contentsOf(s, false), ago(time.Since(s.SavedAt)), status(s, running))
 	}
 	_ = tw.Flush()
 	rows := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")

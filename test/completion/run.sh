@@ -9,8 +9,11 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 arch=$(docker version -f '{{.Server.Arch}}')
-docker run --rm -v "$PWD/../..":/src -w /src -e HOMEBREW_TAP_GITHUB_TOKEN=unused \
-  goreleaser/goreleaser:latest release --snapshot --clean --skip=publish >/dev/null
+if ! out=$(docker run --rm -v "$PWD/../..":/src -w /src -e HOMEBREW_TAP_GITHUB_TOKEN=unused \
+  goreleaser/goreleaser:latest release --snapshot --clean --skip=publish 2>&1); then
+  echo "$out"
+  exit 1
+fi
 rm -rf .build && mkdir .build
 cp tab.sh ../../dist/*_linux_"$arch".{deb,rpm,apk} .build/
 cp ../../dist/*_linux_amd64.tar.gz .build/tmuxresume.tar.gz

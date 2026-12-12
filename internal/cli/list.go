@@ -85,7 +85,7 @@ func printSnapshot(w io.Writer, s snapshot.Snapshot) error {
 	for _, p := range s.Panes() {
 		width = max(width, utf8.RuneCountInString(tildify(p.Cwd)))
 	}
-	fmt.Fprintf(w, "%s, saved %s\n", s.Session, ago(time.Since(s.SavedAt)))
+	fmt.Fprintf(w, "%s, saved %s\n", s.Session, savedAt(s.SavedAt))
 	for _, win := range s.Windows {
 		mark := " "
 		if win.Active {
@@ -157,7 +157,7 @@ func historyCmd(a *app) *cobra.Command {
 			fmt.Fprintln(tw, "SNAPSHOT\tSAVED\tWINDOWS\tPANES\tAGENTS")
 			for _, e := range entries {
 				s := e.Snapshot
-				fmt.Fprintf(tw, "%s\t%s\t%d\t%d\t%d\n", e.ID, ago(time.Since(s.SavedAt)), len(s.Windows), len(s.Panes()), s.Count(snapshot.Agent))
+				fmt.Fprintf(tw, "%s\t%s\t%d\t%d\t%d\n", e.ID, savedAt(s.SavedAt), len(s.Windows), len(s.Panes()), s.Count(snapshot.Agent))
 			}
 			if err := tw.Flush(); err != nil {
 				return err

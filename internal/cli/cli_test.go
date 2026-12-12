@@ -665,7 +665,7 @@ func TestCompletion(t *testing.T) {
 	}
 
 	got := complete("resume", "dev", "--snapshot", "")
-	if len(got) != 2 || !strings.Contains(got[0], "\tsaved 3h ago, 2 windows, 1 agent") || got[1] != ":36" {
+	if len(got) != 2 || !strings.Contains(got[0], "\t"+stamp(now.Add(-3*time.Hour), now)+", 2 windows, 2 panes, 1 agent") || got[1] != ":36" {
 		t.Errorf("snapshots: %q", got)
 	}
 	commands := strings.Join(complete(""), "\n")
@@ -758,4 +758,18 @@ func socketDir(t *testing.T) string {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	return dir
+}
+
+func TestStamp(t *testing.T) {
+	now := time.Date(2026, 12, 13, 9, 0, 0, 0, time.Local)
+	cases := map[time.Time]string{
+		time.Date(2026, 12, 11, 1, 46, 56, 0, time.Local): "Dec 11 at 01:46:56",
+		time.Date(2026, 3, 2, 14, 5, 9, 0, time.Local):    "Mar 2 at 14:05:09",
+		time.Date(2025, 12, 31, 23, 59, 1, 0, time.Local): "Dec 31 2025 at 23:59:01",
+	}
+	for at, want := range cases {
+		if got := stamp(at, now); got != want {
+			t.Errorf("stamp(%v) = %q, want %q", at, got, want)
+		}
+	}
 }

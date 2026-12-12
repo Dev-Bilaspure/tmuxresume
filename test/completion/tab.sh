@@ -16,18 +16,25 @@ waitfor() {
 }
 step() {
   tmux send-keys -t "$(T)" C-c
-  sleep 0.3
-  tmux send-keys -t "$(T)" "clear" Enter
-  sleep 0.6
-  tmux send-keys -t "$(T)" "$1" Tab Tab
+  sleep 0.5
+  tmux send-keys -t "$(T)" C-u "clear" Enter
+  sleep 0.8
+  tmux send-keys -t "$(T)" "$1"
+  for _ in 1 2 3; do
+    tmux send-keys -t "$(T)" Tab
+    sleep 0.5
+  done
   waitfor "$2"
 }
 [ -f ~/.zshrc ] || printf 'autoload -Uz compinit && compinit\n' >~/.zshrc
 tmux new-session -d -s work -x 200 -y 50
 tmux new-session -d -s notes
 sleep 1
-tmuxresume save >/dev/null
-tmuxresume save >/dev/null
+for i in 1 2 3 4; do
+  tmux new-window -d -t =notes:
+  sleep 1.1
+  tmuxresume save >/dev/null
+done
 for w in bash zsh fish; do
   command -v $w >/dev/null || continue
   case $w in bash) cmd="bash -l" ;; *) cmd=$w ;; esac
@@ -38,11 +45,15 @@ for w in bash zsh fish; do
   screen | grep -q "work" || fail "no work session offered"
   screen | grep -q "saved " || fail "no descriptions"
   step "tmuxresume resume --sn" "resume --snapshot"
+  step "tmuxresume resume notes --snapshot " " at "
+  times=$(screen | grep -o 'at [0-9][0-9]:[0-9][0-9]:[0-9][0-9]')
+  [ "$(echo "$times" | wc -l)" -ge 3 ] || fail "snapshots missing"
+  [ "$times" = "$(echo "$times" | sort -r)" ] || fail "snapshots not newest first"
   step "tmuxresume track " "not tracked\|running"
   step "tmuxresume " "doctor"
   screen | grep -q "start-pane" && fail "hidden command offered"
   step "tmuxresume -L " "default"
-  echo "ok: $w completes commands, flags, sessions and sockets"
+  echo "ok: $w completes commands, flags, sessions, snapshots and sockets"
   step "tmuxresume resume " "notes"
   screen | tail -3 | sed 's/^/    /'
 done
