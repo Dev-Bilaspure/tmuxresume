@@ -2,3 +2,4 @@ dist/
 /tmuxresume
 coverage.out
 completions/
+/bin/

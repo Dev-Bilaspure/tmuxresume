@@ -1013,3 +1013,42 @@ func TestClientSize(t *testing.T) {
 		t.Error("found a client that isn't there")
 	}
 }
+
+func TestPluginStartsTheWatcher(t *testing.T) {
+	cases := map[string]bool{
+		"set -g @plugin 'Dev-Bilaspure/tmuxresume'\n":          true,
+		"  set-option -g @plugin \"Dev-Bilaspure/tmuxresume\"": true,
+		"# set -g @plugin 'Dev-Bilaspure/tmuxresume'\n":        false,
+		"set -g @plugin 'tmux-plugins/tmux-resurrect'\n":       false,
+	}
+	for conf, want := range cases {
+		if got := startsWatcher(conf); got != want {
+			t.Errorf("startsWatcher(%q) = %v", conf, got)
+		}
+	}
+}
+
+func TestInitLeavesAPluginSetupAlone(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", socketDir(t))
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+	conf := filepath.Join(state, "tmux.conf")
+	content := "set -g @plugin 'tmux-plugins/tpm'\nset -g @plugin 'Dev-Bilaspure/tmuxresume'\nrun '~/.tmux/plugins/tpm/tpm'\n"
+	if err := os.WriteFile(conf, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	root := newRoot(&app{in: strings.NewReader(""), out: &out, errOut: &out}, "test")
+	root.SetArgs([]string{"init", "--file", conf})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "loads the tmuxresume plugin, which starts the watcher") {
+		t.Errorf("init said:\n%s", out.String())
+	}
+	if data, _ := os.ReadFile(conf); string(data) != content {
+		t.Errorf("init edited a tmux.conf that loads the plugin:\n%s", data)
+	}
+}

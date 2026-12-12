@@ -48,6 +48,8 @@ func (a *app) init(file string, yes bool) error {
 	existing := strings.TrimSpace(watchLinePattern.FindString(conf))
 
 	switch {
+	case pluginPattern.MatchString(conf):
+		fmt.Fprintf(a.out, "%s loads the tmuxresume plugin, which starts the watcher.\n", tildify(file))
 	case existing == watchLine:
 		fmt.Fprintf(a.out, "%s already starts the watcher.\n", tildify(file))
 	case !yes && !a.confirm(initPrompt(tildify(file), existing)):
@@ -130,10 +132,13 @@ func tmuxConf() string {
 // every machine.
 const watchLine = `run-shell -b 'command -v tmuxresume >/dev/null && tmuxresume watch'`
 
-var watchLinePattern = regexp.MustCompile(`(?m)^[ \t]*run(-shell)?\b.*tmuxresume.*\bwatch\b.*$`)
+var (
+	watchLinePattern = regexp.MustCompile(`(?m)^[ \t]*run(-shell)?\b.*tmuxresume.*\bwatch\b.*$`)
+	pluginPattern    = regexp.MustCompile(`(?m)^[ \t]*set(-option)?\b.*@plugin\b.*\btmuxresume\b`)
+)
 
 func startsWatcher(conf string) bool {
-	return watchLinePattern.MatchString(conf)
+	return watchLinePattern.MatchString(conf) || pluginPattern.MatchString(conf)
 }
 
 var tpmLine = regexp.MustCompile(`(?m)^\s*run(-shell)?\b.*tpm`)
@@ -202,10 +207,12 @@ func (a *app) doctor() {
 		}
 	}
 
-	switch strings.TrimSpace(watchLinePattern.FindString(string(data))) {
-	case watchLine:
+	switch line := strings.TrimSpace(watchLinePattern.FindString(string(data))); {
+	case pluginPattern.Match(data):
+		check(true, "tmux.conf", tildify(conf)+" loads the tmuxresume plugin")
+	case line == watchLine:
 		check(true, "tmux.conf", tildify(conf)+" starts the watcher")
-	case "":
+	case line == "":
 		check(false, "tmux.conf", tildify(conf)+" doesn't start the watcher; run `tmuxresume init`")
 	default:
 		check(false, "tmux.conf", tildify(conf)+" has an outdated tmuxresume line; run `tmuxresume init` to update it")
