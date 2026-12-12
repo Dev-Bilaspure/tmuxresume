@@ -138,6 +138,20 @@ func ago(d time.Duration) string {
 	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 }
 
+// savedAt says when a snapshot was saved, to the second and in local time,
+// so that snapshots taken minutes apart can be told apart.
+func savedAt(t time.Time) string {
+	return stamp(t, time.Now()) + " (" + ago(time.Since(t)) + ")"
+}
+
+func stamp(t, now time.Time) string {
+	t = t.Local()
+	if t.Year() != now.Year() {
+		return t.Format("Jan 2 2006 at 15:04:05")
+	}
+	return t.Format("Jan 2 at 15:04:05")
+}
+
 func tildify(path string) string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {

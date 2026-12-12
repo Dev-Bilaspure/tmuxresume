@@ -48,7 +48,7 @@ func savedSessions(a *app) []suggestion {
 	running := a.running()
 	var out []suggestion
 	for _, s := range snaps {
-		about := contentsOf(s) + ", saved " + ago(time.Since(s.SavedAt))
+		about := contentsOf(s, false) + ", saved " + ago(time.Since(s.SavedAt))
 		if status(s, running) != "saved" {
 			about += ", " + status(s, running)
 		}
@@ -82,7 +82,7 @@ func anySessions(a *app) []suggestion {
 }
 
 // completeSnapshots offers the older snapshots of the session named before
-// --snapshot, newest first.
+// --snapshot, newest first, each with the time it was saved.
 func (a *app) completeSnapshots(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
 	if len(args) == 0 || a.prepare(cmd) != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
@@ -90,7 +90,8 @@ func (a *app) completeSnapshots(cmd *cobra.Command, args []string, _ string) ([]
 	entries, _ := a.store.History(args[0])
 	var out []cobra.Completion
 	for _, e := range entries {
-		out = append(out, cobra.CompletionWithDesc(e.ID, "saved "+ago(time.Since(e.Snapshot.SavedAt))+", "+contentsOf(e.Snapshot)))
+		about := stamp(e.Snapshot.SavedAt, time.Now()) + ", " + contentsOf(e.Snapshot, true)
+		out = append(out, cobra.CompletionWithDesc(e.ID, about))
 	}
 	return out, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveKeepOrder
 }
@@ -109,8 +110,13 @@ func completeSockets(*cobra.Command, []string, string) ([]cobra.Completion, cobr
 	return out, cobra.ShellCompDirectiveNoFileComp
 }
 
-func contentsOf(s snapshot.Snapshot) string {
+// contentsOf sums up a snapshot: its windows, its panes if asked, and its
+// agents.
+func contentsOf(s snapshot.Snapshot, panes bool) string {
 	about := count(len(s.Windows), "window")
+	if panes {
+		about += ", " + count(len(s.Panes()), "pane")
+	}
 	if n := s.Count(snapshot.Agent); n > 0 {
 		about += ", " + count(n, "agent")
 	}
