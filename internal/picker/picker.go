@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -21,6 +22,16 @@ type Picker struct {
 	Headings map[int]string
 	Width    int
 	Height   int
+	Remove   *Removal
+}
+
+// A Removal lets the user remove rows with x. Check returns the question to
+// ask about a row, or why the row can't be removed. Do removes it once the
+// user answers y; an error is shown and the row stays.
+type Removal struct {
+	Label string
+	Check func(row int) (text string, ok bool)
+	Do    func(row int) error
 }
 
 type entry struct {
@@ -31,31 +42,84 @@ type entry struct {
 // Run draws the picker on out and reads keys from in, a terminal in raw mode.
 // It returns the index of the chosen row, or false if the user cancelled.
 func (p Picker) Run(in io.Reader, out io.Writer) (int, bool) {
+	p.Rows, p.Headings = slices.Clone(p.Rows), maps.Clone(p.Headings)
 	keys := bufio.NewReader(in)
 	cur, top, drawn := 0, 0, 0
+	note, asking := "", false
 	fmt.Fprint(out, "\x1b[?25l")
 	defer func() { fmt.Fprint(out, erase(drawn)+"\x1b[?25h") }()
 	for {
-		lines := p.lines(cur, top)
+		lines := p.lines(cur, top, note)
 		fmt.Fprint(out, erase(drawn)+strings.Join(lines, "\r\n"))
 		drawn = len(lines)
-		switch readKey(keys) {
-		case up:
-			cur = max(cur-1, 0)
-		case down:
-			cur = min(cur+1, max(len(p.Rows)-1, 0))
-		case enter:
+		k := readKey(keys)
+		switch {
+		case asking:
+			note, asking = "", false
+			if k == yes {
+				note = p.removeRow(cur)
+				if len(p.Rows) == 0 {
+					return 0, false
+				}
+				cur = min(cur, len(p.Rows)-1)
+			}
+		case k == up:
+			note, cur = "", max(cur-1, 0)
+		case k == down:
+			note, cur = "", min(cur+1, max(len(p.Rows)-1, 0))
+		case k == enter:
 			return cur, len(p.Rows) > 0
-		case cancel:
+		case k == cancel:
 			return 0, false
+		case k == remove && p.Remove != nil && len(p.Rows) > 0:
+			note, asking = p.Remove.Check(cur)
+		default:
+			note = ""
 		}
 		top = p.scroll(cur, top)
 	}
 }
 
+// removeRow takes row i out once Do has removed it, and returns what to tell
+// the user if it couldn't.
+func (p *Picker) removeRow(i int) string {
+	if err := p.Remove.Do(i); err != nil {
+		return err.Error()
+	}
+	p.Rows = slices.Delete(p.Rows, i, i+1)
+	headings := map[int]string{}
+	for at, h := range p.Headings {
+		if at > i {
+			at--
+		}
+		headings[at] = h
+	}
+	p.Headings = headings
+	return ""
+}
+
+// hint is the footer for row cur, which names the remove key only where it
+// works.
+func (p Picker) hint(cur int) string {
+	if p.Remove == nil || len(p.Rows) == 0 {
+		return footer
+	}
+	if _, ok := p.Remove.Check(cur); !ok {
+		return footer
+	}
+	return strings.Replace(footer, "  esc", "  x "+p.Remove.Label+"  esc", 1)
+}
+
 // Size is the room the picker needs to show every row.
 func (p Picker) Size() (w, h int) {
 	w = max(width(p.Prompt), width(footer)) + 2
+	if p.Remove != nil {
+		w += width("x " + p.Remove.Label + "  ")
+		for i := range p.Rows {
+			text, _ := p.Remove.Check(i)
+			w = max(w, width(text)+3)
+		}
+	}
 	for _, r := range p.Rows {
 		w = max(w, width(r)+4)
 	}
@@ -102,7 +166,7 @@ func (p Picker) visible() int {
 	return p.Height - 2
 }
 
-func (p Picker) lines(cur, top int) []string {
+func (p Picker) lines(cur, top int, note string) []string {
 	rowWidth := 0
 	for _, r := range p.Rows {
 		rowWidth = max(rowWidth, width(r))
@@ -123,7 +187,12 @@ func (p Picker) lines(cur, top int) []string {
 		}
 		lines = append(lines, " "+row)
 	}
-	hint := footer
+	if note != "" {
+		lines = append(lines, " "+p.fit(note, 1))
+		lines[0] = p.fit(lines[0], 0)
+		return lines
+	}
+	hint := p.hint(cur)
 	if top > 0 || end < len(body) {
 		hint += fmt.Sprintf("  %d/%d", cur+1, len(p.Rows))
 	}
@@ -168,6 +237,8 @@ const (
 	down
 	enter
 	cancel
+	remove
+	yes
 )
 
 func readKey(r *bufio.Reader) key {
@@ -184,6 +255,10 @@ func readKey(r *bufio.Reader) key {
 		return down
 	case 'q', 0x03, 0x04:
 		return cancel
+	case 'x':
+		return remove
+	case 'y', 'Y':
+		return yes
 	case 0x1b:
 		if r.Buffered() == 0 {
 			return cancel

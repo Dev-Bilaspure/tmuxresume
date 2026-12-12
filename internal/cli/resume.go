@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -276,12 +277,29 @@ func (a *app) menu() (picker.Picker, func(int) error, error) {
 	if err != nil {
 		a.warnf("%v", err)
 	}
-	p := sessionPicker(snaps, a.running())
+	running := a.running()
+	p := sessionPicker(snaps, running)
 	if len(snaps) > 0 && len(items) > 0 {
 		p.Headings = map[int]string{len(snaps): "Closed recently"}
 	}
 	if len(items) > 0 {
 		p.Rows = append(p.Rows, closedRows(items)...)
+	}
+	p.Remove = &picker.Removal{
+		Label: "forget",
+		Check: func(i int) (string, bool) {
+			if i >= len(snaps) {
+				return "", false
+			}
+			return forgetQuestion(snaps[i], running)
+		},
+		Do: func(i int) error {
+			if err := a.forgetSaved(snaps[i]); err != nil {
+				return err
+			}
+			snaps = slices.Delete(snaps, i, i+1)
+			return nil
+		},
 	}
 	do := func(i int) error {
 		if i < len(snaps) {
@@ -290,6 +308,30 @@ func (a *app) menu() (picker.Picker, func(int) error, error) {
 		return a.reopen(items[i-len(snaps)])
 	}
 	return p, do, nil
+}
+
+// forgetQuestion asks before forgetting a saved session, or says why a
+// running one can't be: the watcher would only save it again.
+func forgetQuestion(s snapshot.Snapshot, running map[string]tmux.Session) (string, bool) {
+	switch status(s, running) {
+	case "running":
+		return s.Session + " is running; close it in tmux first", false
+	case "saved (name in use)":
+		return "Forget the saved " + s.Session + "? The running one stays.  y/n", true
+	}
+	return "Forget " + s.Session + " and its history?  y/n", true
+}
+
+// forgetSaved forgets a session, checking again that it hasn't started
+// running since the picker opened.
+func (a *app) forgetSaved(s snapshot.Snapshot) error {
+	if status(s, a.running()) == "running" || a.store.Restoring(s.Session) {
+		return fmt.Errorf("%s is running now; close it in tmux first", s.Session)
+	}
+	if err := a.store.Forget(s.Session); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return nil
 }
 
 func sessionPicker(snaps []snapshot.Snapshot, running map[string]tmux.Session) picker.Picker {
