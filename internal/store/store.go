@@ -309,6 +309,12 @@ func (s Store) MarkReopened(instance, id, as string) error {
 	return os.Rename(tmp, path)
 }
 
+// Saved reports whether anything is saved for a session.
+func (s Store) Saved(name string) bool {
+	_, err := os.Stat(s.sessionDir(name))
+	return err == nil
+}
+
 func (s Store) Forget(name string) error {
 	dir := s.sessionDir(name)
 	if _, err := os.Stat(dir); err != nil {

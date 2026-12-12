@@ -80,6 +80,11 @@ func (m *memStore) Rename(from, to string) (bool, error) {
 
 func (m *memStore) Restoring(name string) bool { return m.restoring[name] }
 
+func (m *memStore) Saved(name string) bool {
+	_, ok := m.snaps[name]
+	return ok
+}
+
 type fakeTmux struct{ sessions []capture.Session }
 
 func (f *fakeTmux) set(id string, s snapshot.Snapshot) {
@@ -305,5 +310,40 @@ func TestRenamingOntoASavedNameKeepsBoth(t *testing.T) {
 	}
 	if _, ok := st.snaps["notes"]; !ok {
 		t.Error("notes' save was lost")
+	}
+}
+
+func TestForgottenSessionIsSavedAgain(t *testing.T) {
+	st := &memStore{snaps: map[string]snapshot.Snapshot{}}
+	tm := &fakeTmux{}
+	tm.set("$1", snap("dev", "a", "b"))
+	w := newWatcher(st, tm)
+	now := time.Now()
+	_ = w.Tick(now)
+	delete(st.snaps, "dev")
+	_ = w.Tick(now.Add(2 * time.Second))
+	if _, ok := st.snaps["dev"]; !ok {
+		t.Error("a running session whose save was forgotten wasn't saved again")
+	}
+}
+
+func TestNewSessionIsSavedOnceTheOldSaveIsForgotten(t *testing.T) {
+	old := snap("web", "a", "b", "c")
+	old.Origin = "old"
+	st := &memStore{snaps: map[string]snapshot.Snapshot{"web": old}}
+	tm := &fakeTmux{}
+	fresh := snap("web", "a")
+	fresh.Origin = "new"
+	tm.set("$2", fresh)
+	w := newWatcher(st, tm)
+	now := time.Now()
+	_ = w.Tick(now)
+	if st.snaps["web"].Origin != "old" {
+		t.Fatal("the new web replaced the saved one")
+	}
+	delete(st.snaps, "web")
+	_ = w.Tick(now.Add(2 * time.Second))
+	if st.snaps["web"].Origin != "new" {
+		t.Errorf("after forgetting the old save, the running web wasn't saved: %+v", st.snaps["web"])
 	}
 }

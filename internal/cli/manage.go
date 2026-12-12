@@ -83,7 +83,7 @@ func forgetCmd(a *app) *cobra.Command {
 				fmt.Fprintf(a.out, "Forgot %s\n", name)
 			}
 			if a.store.WatcherRunning() {
-				fmt.Fprintln(a.out, "A forgotten session that is still running and tracked is saved again when it next changes; untrack it to stop that.")
+				fmt.Fprintln(a.out, "A forgotten session that is still running and tracked is saved again by the watcher; untrack it to stop that.")
 			}
 			return nil
 		},
