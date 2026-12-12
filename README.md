@@ -47,6 +47,28 @@ The line has no machine-specific paths, so it is safe to keep in a dotfiles
 repo shared between machines; where tmuxresume isn't installed it does
 nothing. That is the only setup. There is no config file to write.
 
+### With TPM
+
+If you use the [tmux plugin manager](https://github.com/tmux-plugins/tpm), add
+the plugin to your tmux config and press `prefix + I`:
+
+```tmux
+set -g @plugin 'Dev-Bilaspure/tmuxresume'
+```
+
+The plugin downloads the release for your system into its own folder, checks
+it against the release's checksums, and starts recording; it needs no
+`run-shell` line and no `init`. `prefix + U` updates it along with the plugin.
+If tmuxresume is already installed another way, the plugin uses that one. To
+run `tmuxresume` in your shell too, add the plugin's folder to your `PATH`:
+
+```sh
+export PATH="$HOME/.tmux/plugins/tmuxresume/bin:$PATH"
+```
+
+`tmuxresume init` then still offers restore on start and scrollback, without
+touching your tmux config.
+
 ### Restore on start
 
 `init` also offers to bring your sessions back on their own: after a reboot,
