@@ -33,7 +33,8 @@ func TestTracking(t *testing.T) {
 	}{
 		{"first track replaces default", []string{"*"}, nil, []string{"dev"}, true, []string{"dev"}, nil},
 		{"track appends", []string{"dev"}, nil, []string{"schema", "dev"}, true, []string{"dev", "schema"}, nil},
-		{"track lifts ignore", []string{"*"}, []string{"dev"}, []string{"dev"}, true, []string{"dev"}, []string{}},
+		{"track undoes an untrack", []string{"*"}, []string{"dev"}, []string{"dev"}, true, []string{"*"}, []string{}},
+		{"track lifts ignore within a list", []string{"web"}, []string{"dev"}, []string{"dev"}, true, []string{"web", "dev"}, []string{}},
 		{"untrack removes", []string{"dev", "schema"}, nil, []string{"dev"}, false, []string{"schema"}, nil},
 		{"untrack under wildcard ignores", []string{"*"}, nil, []string{"scratch"}, false, []string{"*"}, []string{"scratch"}},
 	}
@@ -45,6 +46,16 @@ func TestTracking(t *testing.T) {
 				t.Errorf("got track=%q ignore=%q", track, ignore)
 			}
 		})
+	}
+}
+
+func TestUntrackThenTrackRoundTrips(t *testing.T) {
+	cfg := config.Default()
+	track, ignore := tracking(cfg, []string{"lab-copy"}, false)
+	cfg.Track, cfg.Ignore = track, ignore
+	track, ignore = tracking(cfg, []string{"lab-copy"}, true)
+	if !slices.Equal(track, []string{"*"}) || len(ignore) != 0 {
+		t.Errorf("after untrack and track: track=%q ignore=%q", track, ignore)
 	}
 }
 
@@ -584,13 +595,24 @@ func TestReopenTwoPanesOfAWindow(t *testing.T) {
 		}
 		return out.String()
 	}
+	settled := func() string {
+		t.Helper()
+		var got string
+		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			if got = tmux("list-panes", "-t", "=work:0", "-F", "#{pane_current_path}"); got == strings.Join(dirs, "\n") {
+				break
+			}
+		}
+		return got
+	}
+	settled()
 	answer("", "save")
 	tmux("kill-pane", "-t", "=work:0.2")
 	tmux("kill-pane", "-t", "=work:0.1")
 	answer("", "save")
 	answer("\r", "reopen")
 	answer("\r", "reopen")
-	if got := tmux("list-panes", "-t", "=work:0", "-F", "#{pane_current_path}"); got != strings.Join(dirs, "\n") {
+	if got := settled(); got != strings.Join(dirs, "\n") {
 		t.Errorf("panes came back as\n%s\nwant\n%s", got, strings.Join(dirs, "\n"))
 	}
 	cells := regexp.MustCompile(`^[0-9a-f]+,|(\d+x\d+,\d+,\d+),\d+|,"I":"%\d+"`)

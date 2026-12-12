@@ -135,19 +135,24 @@ func (a *app) setTracking(names []string, track bool) error {
 	return nil
 }
 
-// tracking works out the new track and ignore lists. The first explicit
-// track replaces the default "track everything".
+// tracking works out the new track and ignore lists. Tracking a session that
+// was only ignored just stops ignoring it, so it undoes an untrack. Otherwise
+// the first explicit track replaces the default "track everything".
 func tracking(cfg config.Config, names []string, track bool) (trackList, ignore []string) {
 	trackList, ignore = slices.Clone(cfg.Track), slices.Clone(cfg.Ignore)
 	for _, n := range names {
 		if track {
+			ignored := slices.Contains(ignore, n)
+			ignore = slices.DeleteFunc(ignore, func(s string) bool { return s == n })
+			if ignored && (config.Config{Track: trackList, Ignore: ignore}).Tracks(n) {
+				continue
+			}
 			if slices.Equal(trackList, config.Default().Track) {
 				trackList = nil
 			}
 			if !slices.Contains(trackList, n) {
 				trackList = append(trackList, n)
 			}
-			ignore = slices.DeleteFunc(ignore, func(s string) bool { return s == n })
 			continue
 		}
 		trackList = slices.DeleteFunc(trackList, func(s string) bool { return s == n })
