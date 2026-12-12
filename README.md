@@ -294,7 +294,8 @@ sessions.
 
 Remove the `tmuxresume` line from your tmux config, delete
 `~/.local/state/tmuxresume` and `~/.config/tmuxresume`, then uninstall the
-binary.
+binary. With TPM, remove the `@plugin` line instead and press `prefix + alt + u`,
+which deletes the plugin and the binary it downloaded.
 
 ## License
 
