@@ -236,3 +236,12 @@ func TestFooterNamesTheRemoveKeyWhereItWorks(t *testing.T) {
 		t.Errorf("size %d leaves no room for the longer footer", w)
 	}
 }
+
+func TestSizeFitsTheQuestion(t *testing.T) {
+	var removed []int
+	p := Picker{Prompt: "Pick", Rows: []string{"a"}, Remove: removal(&removed, func(int) bool { return true }, nil)}
+	p.Remove.Check = func(int) (string, bool) { return "Forget a-session-with-a-long-name and its history?  y/n", true }
+	if w, _ := p.Size(); w < width("Forget a-session-with-a-long-name and its history?  y/n")+3 {
+		t.Errorf("size %d cuts the question short", w)
+	}
+}

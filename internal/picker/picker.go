@@ -115,6 +115,10 @@ func (p Picker) Size() (w, h int) {
 	w = max(width(p.Prompt), width(footer)) + 2
 	if p.Remove != nil {
 		w += width("x " + p.Remove.Label + "  ")
+		for i := range p.Rows {
+			text, _ := p.Remove.Check(i)
+			w = max(w, width(text)+3)
+		}
 	}
 	for _, r := range p.Rows {
 		w = max(w, width(r)+4)

@@ -799,3 +799,113 @@ func TestStamp(t *testing.T) {
 		}
 	}
 }
+
+func TestForgetFromThePicker(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", socketDir(t))
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+	st := store.Store{Dir: filepath.Join(state, "default")}
+	for _, name := range []string{"alpha", "beta"} {
+		s := snapshot.Snapshot{Version: snapshot.Version, Session: name, SavedAt: time.Now(), Windows: []snapshot.Window{{Panes: []snapshot.Pane{{Cwd: "/"}}}}}
+		if err := st.Save(s, 20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pick := func(keys string) string {
+		t.Helper()
+		var out bytes.Buffer
+		a := &app{in: strings.NewReader(keys), out: &out, errOut: &out, interactive: true}
+		root := newRoot(a, "test")
+		root.SetArgs([]string{})
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%q: %v\n%s", keys, err, out.String())
+		}
+		return out.String()
+	}
+	saved := func() []string {
+		snaps, _ := st.List()
+		var names []string
+		for _, s := range snaps {
+			names = append(names, s.Session)
+		}
+		return names
+	}
+
+	out := pick("xn\x1b")
+	if !strings.Contains(out, "Forget alpha and its history?  y/n") || !slices.Equal(saved(), []string{"alpha", "beta"}) {
+		t.Errorf("answering n: saved %v\n%q", saved(), out)
+	}
+	pick("jxy\x1b")
+	if !slices.Equal(saved(), []string{"alpha"}) {
+		t.Errorf("forgetting beta: saved %v", saved())
+	}
+	pick("xy")
+	if len(saved()) != 0 {
+		t.Errorf("forgetting the last one: saved %v", saved())
+	}
+}
+
+func TestForgetFromThePickerWithTmux(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	state := t.TempDir()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", socketDir(t))
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+	sock := "forget"
+	tmux := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("tmux", append([]string{"-L", sock}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("tmux %v: %v: %s", args, err, out)
+		}
+	}
+	tmux("-f", "/dev/null", "new-session", "-d", "-s", "work")
+	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
+	tmux("new-session", "-d", "-s", "web")
+	run := func(keys string, args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		a := &app{in: strings.NewReader(keys), out: &out, errOut: &out, interactive: keys != ""}
+		root := newRoot(a, "test")
+		root.SetArgs(append([]string{"-L", sock}, args...))
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out.String())
+		}
+		return out.String()
+	}
+	run("", "save", "work", "web")
+	st := store.Store{Dir: filepath.Join(state, sock)}
+	web, _ := st.Load("web")
+	web.Origin = "an older web"
+	if err := st.Save(web, 20); err != nil {
+		t.Fatal(err)
+	}
+	old := snapshot.Snapshot{Version: snapshot.Version, Session: "old", SavedAt: time.Now(), Windows: []snapshot.Window{{Panes: []snapshot.Pane{{Cwd: "/"}}}}}
+	if err := st.Save(old, 20); err != nil {
+		t.Fatal(err)
+	}
+	has := func(name string) bool {
+		_, err := st.Load(name)
+		return err == nil
+	}
+
+	out := run("jjxy\x1b")
+	if !strings.Contains(out, "work is running; close it in tmux first") || !has("work") {
+		t.Errorf("x on a running session: saved=%v\n%q", has("work"), out)
+	}
+	out = run("jxy\x1b")
+	if !strings.Contains(out, "Forget the saved web? The running one stays.  y/n") || has("web") {
+		t.Errorf("x on a saved session whose name is in use: saved=%v\n%q", has("web"), out)
+	}
+	if err := exec.Command("tmux", "-L", sock, "has-session", "-t", "=web").Run(); err != nil {
+		t.Error("forgetting the saved web closed the running one")
+	}
+	run("xy\x1b")
+	if has("old") {
+		t.Error("x then y on a saved session left it saved")
+	}
+}
