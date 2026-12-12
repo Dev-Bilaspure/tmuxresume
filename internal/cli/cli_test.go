@@ -35,6 +35,9 @@ func TestTracking(t *testing.T) {
 		{"track appends", []string{"dev"}, nil, []string{"schema", "dev"}, true, []string{"dev", "schema"}, nil},
 		{"track undoes an untrack", []string{"*"}, []string{"dev"}, []string{"dev"}, true, []string{"*"}, []string{}},
 		{"track lifts ignore within a list", []string{"web"}, []string{"dev"}, []string{"dev"}, true, []string{"web", "dev"}, []string{}},
+		{"undo one and add another, in either order", []string{"*"}, []string{"a"}, []string{"a", "b"}, true, []string{"a", "b"}, []string{}},
+		{"add one and undo another", []string{"*"}, []string{"a"}, []string{"b", "a"}, true, []string{"b", "a"}, []string{}},
+		{"undo several", []string{"*"}, []string{"a", "b"}, []string{"a", "b"}, true, []string{"*"}, []string{}},
 		{"untrack removes", []string{"dev", "schema"}, nil, []string{"dev"}, false, []string{"schema"}, nil},
 		{"untrack under wildcard ignores", []string{"*"}, nil, []string{"scratch"}, false, []string{"*"}, []string{"scratch"}},
 	}
@@ -46,6 +49,25 @@ func TestTracking(t *testing.T) {
 				t.Errorf("got track=%q ignore=%q", track, ignore)
 			}
 		})
+	}
+}
+
+func TestTrackRefusesANameAnIgnorePatternHides(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "config.toml")
+	if err := os.WriteFile(cfgPath, []byte(`ignore = ["tmp-*"]`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", cfgPath)
+	var out bytes.Buffer
+	root := newRoot(&app{in: strings.NewReader(""), out: &out, errOut: &out}, "test")
+	root.SetArgs([]string{"track", "tmp-x"})
+	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), `ignored by "tmp-*"`) {
+		t.Errorf("got %v", err)
+	}
+	if data, _ := os.ReadFile(cfgPath); string(data) != `ignore = ["tmp-*"]`+"\n" {
+		t.Errorf("config was changed:\n%s", data)
 	}
 }
 
