@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Starts recording for the TPM plugin. A tmuxresume already on PATH, as from
 # Homebrew or a package, is used as it is. Otherwise the plugin uses the
-# release named in VERSION, downloading and checking it the first time.
+# release named in VERSION, downloading and checking it the first time. What
+# it does is shown in tmux and kept in plugin.log.
 set -u
 
 dir=$(cd "$(dirname "$0")/.." && pwd)
@@ -11,6 +12,7 @@ bin=$dir/bin/tmuxresume
 
 say() {
   tmux display-message "tmuxresume: $*"
+  echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >>"$dir/plugin.log"
 }
 
 fetch() {
@@ -79,6 +81,6 @@ if command -v tmuxresume >/dev/null; then
   exec tmuxresume watch
 fi
 if [ "$("$bin" --version 2>/dev/null)" != "tmuxresume version $version" ]; then
-  install || exit 0
+  install || [ -x "$bin" ] || exit 0
 fi
 exec "$bin" watch
