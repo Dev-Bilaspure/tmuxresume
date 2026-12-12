@@ -1,6 +1,7 @@
 package tmux
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,5 +72,23 @@ func TestRunGivesUpOnAHungServer(t *testing.T) {
 	}
 	if time.Since(start) > 5*time.Second {
 		t.Errorf("took %s", time.Since(start))
+	}
+}
+
+func TestRunRecognisesAServerThatIsGone(t *testing.T) {
+	cases := map[string]bool{
+		"no server running on /tmp/tmux-501/default":                      false,
+		"error connecting to /tmp/tmux-501/x (No such file or directory)": false,
+		"server exited unexpectedly":                                      true,
+	}
+	for msg, exiting := range cases {
+		bin := filepath.Join(t.TempDir(), "tmux")
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\necho '"+msg+"' >&2\nexit 1\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Client{Bin: bin}.Run("list-panes")
+		if !errors.Is(err, ErrNoServer) || errors.Is(err, ErrServerExiting) != exiting {
+			t.Errorf("%q: got %v", msg, err)
+		}
 	}
 }

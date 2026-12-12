@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
 )
 
 const popupArgs = " popup -c '#{client_name}'"
@@ -34,21 +35,38 @@ func (a *app) popup(client string) error {
 		return err
 	}
 	if len(p.Rows) == 0 {
-		_, err := a.tmux.Run("display-message", "-c", client, "tmuxresume: no saved sessions yet")
+		_, err := a.tmux.Run("display-message", "-t", client, "tmuxresume: no saved sessions yet")
 		return err
 	}
-	size, err := a.tmux.Run("display-message", "-p", "-c", client, "#{client_width} #{client_height}")
+	cw, ch, err := a.clientSize(client)
 	if err != nil {
 		return err
-	}
-	var cw, ch int
-	if _, err := fmt.Sscan(size, &cw, &ch); err != nil {
-		return fmt.Errorf("client size %q: %w", size, err)
 	}
 	w, h := p.Size()
 	_, err = a.tmux.Wait("display-popup", "-c", client, "-EE",
 		"-w", strconv.Itoa(min(w+2, cw)), "-h", strconv.Itoa(min(h+2, ch)), a.command())
 	return err
+}
+
+// clientSize looks a client up in list-clients. tmux 3.2 rejects
+// display-message with -c and a format, which newer versions accept.
+func (a *app) clientSize(client string) (w, h int, err error) {
+	out, err := a.tmux.Run("list-clients", "-F", "#{client_name}"+tmux.Sep+"#{client_width}"+tmux.Sep+"#{client_height}")
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Split(line, tmux.Sep)
+		if len(f) != 3 || f[0] != client {
+			continue
+		}
+		w, errW := strconv.Atoi(f[1])
+		h, errH := strconv.Atoi(f[2])
+		if errW == nil && errH == nil {
+			return w, h, nil
+		}
+	}
+	return 0, 0, fmt.Errorf("no tmux client %s", client)
 }
 
 // command is how tmux should run tmuxresume: by name when it is on tmux's

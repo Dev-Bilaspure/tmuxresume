@@ -19,6 +19,7 @@ import (
 	"github.com/Dev-Bilaspure/tmuxresume/internal/config"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
 )
 
 func TestTracking(t *testing.T) {
@@ -995,5 +996,20 @@ func TestCompletionScriptIgnoresABrokenConfig(t *testing.T) {
 		if err := root.Execute(); err != nil || !strings.Contains(out.String(), "tmuxresume") {
 			t.Errorf("%s: %v\n%.200s", sh, err, out.String())
 		}
+	}
+}
+
+func TestClientSize(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "tmux")
+	script := "#!/bin/sh\nprintf '/dev/pts/1\\t200\\t50\\n/dev/pts/3\\t80\\t24\\n'\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{tmux: tmux.Client{Bin: bin}}
+	if w, h, err := a.clientSize("/dev/pts/3"); err != nil || w != 80 || h != 24 {
+		t.Errorf("got %dx%d, %v", w, h, err)
+	}
+	if _, _, err := a.clientSize("/dev/pts/9"); err == nil {
+		t.Error("found a client that isn't there")
 	}
 }

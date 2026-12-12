@@ -10,6 +10,7 @@ import (
 	"github.com/Dev-Bilaspure/tmuxresume/internal/capture"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
 )
 
 func snap(name string, windows ...string) snapshot.Snapshot {
@@ -345,5 +346,20 @@ func TestNewSessionIsSavedOnceTheOldSaveIsForgotten(t *testing.T) {
 	_ = w.Tick(now.Add(2 * time.Second))
 	if st.snaps["web"].Origin != "new" {
 		t.Errorf("after forgetting the old save, the running web wasn't saved: %+v", st.snaps["web"])
+	}
+}
+
+func TestStopsAtOnceWhenTheServerIsShuttingDown(t *testing.T) {
+	w := newWatcher(&memStore{snaps: map[string]snapshot.Snapshot{}}, &fakeTmux{})
+	w.Capture = func() ([]capture.Session, error) { return nil, tmux.ErrServerExiting }
+	done := make(chan struct{})
+	go func() {
+		_ = w.Run(context.Background(), time.Hour)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("kept waiting on a server that is shutting down, which tmux 3.0 waits on in turn")
 	}
 }
