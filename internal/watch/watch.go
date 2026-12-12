@@ -52,7 +52,7 @@ func (w *Watcher) Run(ctx context.Context, interval time.Duration) error {
 	for {
 		err := w.Tick(time.Now())
 		switch {
-		case errors.Is(err, ErrServerGone):
+		case errors.Is(err, ErrServerGone) || errors.Is(err, tmux.ErrServerExiting):
 			return nil
 		case errors.Is(err, tmux.ErrNoServer):
 			if misses++; misses >= 3 {

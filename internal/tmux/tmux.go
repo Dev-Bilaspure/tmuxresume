@@ -16,6 +16,10 @@ import (
 
 var ErrNoServer = errors.New("no tmux server running")
 
+// ErrServerExiting means the server is shutting down. tmux 3.0 and 3.1 wait
+// for run-shell jobs, such as the watcher, before they finish exiting.
+var ErrServerExiting = fmt.Errorf("%w: it is shutting down", ErrNoServer)
+
 const Sep = "\t"
 
 type Client struct {
@@ -87,8 +91,11 @@ func (c Client) run(ctx context.Context, args ...string) (string, error) {
 	}
 	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
-		if strings.HasPrefix(msg, "no server running") || strings.Contains(msg, "error connecting to") {
+		switch {
+		case strings.HasPrefix(msg, "no server running") || strings.Contains(msg, "error connecting to"):
 			return "", ErrNoServer
+		case strings.Contains(msg, "server exited unexpectedly"):
+			return "", ErrServerExiting
 		}
 		if msg == "" {
 			msg = err.Error()
