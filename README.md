@@ -92,7 +92,8 @@ tmuxresume doctor                 check that everything is wired up
 
 Inside tmux, `prefix + R` opens the same picker in a popup: arrow keys or
 `j`/`k` to move, Enter to resume or switch to a session, Esc to close.
-Below the sessions it lists what you closed recently. If `R`
+Below the sessions it lists what you closed recently. To clean up, press `x`
+on a saved session that isn't running and confirm with `y` to forget it. If `R`
 is already bound in your config, tmuxresume leaves it alone; choose another
 key with `key` under `[picker]` (`tmuxresume doctor` tells you when this
 happens). Popups need tmux 3.2 or newer.
