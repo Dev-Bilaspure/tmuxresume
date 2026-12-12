@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="tmuxresume">
+  <defs>
+    <linearGradient id="arrow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a5f3b4"/>
+      <stop offset="1" stop-color="#3fb950"/>
+    </linearGradient>
+    <clipPath id="window">
+      <rect x="10" y="18" width="236" height="220" rx="30"/>
+    </clipPath>
+  </defs>
+  <rect x="10" y="18" width="236" height="220" rx="30" fill="#0d1117"/>
+  <g clip-path="url(#window)">
+    <rect x="10" y="202" width="236" height="36" fill="#3fb950"/>
+    <rect x="26" y="214" width="34" height="12" rx="6" fill="#0d1117" opacity="0.55"/>
+    <rect x="68" y="214" width="22" height="12" rx="6" fill="#0d1117" opacity="0.3"/>
+    <rect x="98" y="214" width="22" height="12" rx="6" fill="#0d1117" opacity="0.3"/>
+  </g>
+  <path d="M131 18 V202 M131 110 H246" stroke="#30363d" stroke-width="5"/>
+  <path d="M150 44 l9 8 l-9 8" fill="none" stroke="#3fb950" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="166" y="48" width="56" height="8" rx="4" fill="#8b949e"/>
+  <rect x="150" y="72" width="70" height="8" rx="4" fill="#484f58"/>
+  <path d="M150 134 l9 8 l-9 8" fill="none" stroke="#3fb950" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="166" y="138" width="40" height="8" rx="4" fill="#8b949e"/>
+  <rect x="150" y="162" width="60" height="8" rx="4" fill="#484f58"/>
+  <path d="M93.5 85 A35 35 0 1 1 48 76" fill="none" stroke="url(#arrow)" stroke-width="12" stroke-linecap="round"/>
+  <path d="M33 62 L62 66 L46 90 Z" fill="#a5f3b4" stroke="#a5f3b4" stroke-width="4" stroke-linejoin="round"/>
+  <rect x="10" y="18" width="236" height="220" rx="30" fill="none" stroke="#30363d" stroke-width="4"/>
+</svg>

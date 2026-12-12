@@ -1,11 +1,20 @@
+<div align="center">
+
+<img src=".github/logo.svg" alt="tmuxresume logo: a tmux window with a restore arrow" width="120">
+
 # tmuxresume
+
+**Save and restore tmux sessions across reboots, including the Claude Code,
+Codex and OpenCode conversations running in them.**
 
 [![CI](https://github.com/Dev-Bilaspure/tmuxresume/actions/workflows/ci.yml/badge.svg)](https://github.com/Dev-Bilaspure/tmuxresume/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Dev-Bilaspure/tmuxresume)](https://github.com/Dev-Bilaspure/tmuxresume/releases)
 [![License: MIT](https://img.shields.io/github/license/Dev-Bilaspure/tmuxresume)](LICENSE)
 
-**Save and restore tmux sessions across reboots, including the Claude Code,
-Codex and OpenCode conversations running in them.**
+[Install](#install) · [After a reboot](#after-a-reboot) · [Commands](#commands) ·
+[Compared to tmux-resurrect](#compared-to-tmux-resurrect-and-tmux-continuum) · [FAQ](#faq)
+
+</div>
 
 ![tmuxresume demo: a tmux session with a Claude Code pane is killed and brought back](demo/demo.gif)
 
@@ -15,7 +24,7 @@ the Claude conversation you were halfway through. tmuxresume keeps a running
 record of every session and brings it back as it was, without you having to
 remember to save.
 
-```
+```console
 $ tmuxresume ls
 NAME    WINDOWS  PANES  AGENTS  SAVED     STATUS
 dev     4        5      2       3h ago    saved
@@ -112,8 +121,11 @@ Start tmux and either:
 With restore on start, if you started plain `tmux`, you're moved to the session
 you saved most recently and the empty one is closed. If you started
 `tmux new -s web` and `web` is saved, that empty `web` becomes the saved one. A
-session you've already started using is never touched. It's off by default,
-since it starts your coding agents without asking.
+session you've already started using is never touched.
+
+> [!NOTE]
+> Restore on start is off by default, since it starts your coding agents
+> without asking.
 
 ## What comes back
 
@@ -143,24 +155,24 @@ only through a virtualenv keeps its full path.
 
 Environment variables and the inner state of running programs aren't saved.
 
-## Using it
+## Commands
 
-```
-tmuxresume                        pick a session to resume, or something closed to reopen
-tmuxresume ls                     list saved sessions
-tmuxresume show web               what's in a saved session
-tmuxresume resume web             rebuild it and attach (or just attach if it's running)
-tmuxresume resume --all           rebuild every saved session in the background
-tmuxresume reopen                 bring back a window or pane you closed
-tmuxresume history web            older snapshots, with the time each was saved
-tmuxresume resume web --snapshot 20261209T084758.562Z --as web-old
-tmuxresume save                   save right now instead of waiting for the watcher
-tmuxresume forget scratch         delete a saved session and its history
-tmuxresume track dev web          record only these sessions
-tmuxresume untrack scratch        stop recording a session
-tmuxresume import                 bring in the sessions tmux-resurrect saved
-tmuxresume doctor                 check that everything is wired up
-```
+| Command | What it does |
+| --- | --- |
+| `tmuxresume` | pick a session to resume, or something closed to reopen |
+| `tmuxresume ls` | list saved sessions |
+| `tmuxresume show web` | what's in a saved session |
+| `tmuxresume resume web` | rebuild it and attach, or just attach if it's running |
+| `tmuxresume resume --all` | rebuild every saved session in the background |
+| `tmuxresume reopen` | bring back a window or pane you closed |
+| `tmuxresume history web` | older snapshots, with the time each was saved |
+| `tmuxresume resume web --snapshot <id> --as web-old` | rebuild an older snapshot under another name |
+| `tmuxresume save` | save right now instead of waiting for the watcher |
+| `tmuxresume forget scratch` | delete a saved session and its history |
+| `tmuxresume track dev web` | record only these sessions |
+| `tmuxresume untrack scratch` | stop recording a session |
+| `tmuxresume import` | bring in the sessions tmux-resurrect saved |
+| `tmuxresume doctor` | check that everything is wired up |
 
 `resume` also takes `--create`, which starts an empty session when nothing is
 saved under that name (so `tmuxresume resume dev --create` works as a daily
@@ -263,9 +275,13 @@ program such as vim or less; what comes back is the shell it was started from.
 
 A pane is read again only after it has printed something, at most every five
 seconds, so a sudden power cut can lose the last few seconds of output. The
-output is kept beside the snapshots, one file per pane, readable only by you,
-but it holds whatever was printed, passwords and tokens included. Setting
-`scrollback = 0` deletes all of it, and `tmuxresume forget` deletes a session's.
+output is kept beside the snapshots, one file per pane, readable only by you.
+Setting `scrollback = 0` deletes all of it, and `tmuxresume forget` deletes a
+session's.
+
+> [!WARNING]
+> Saved output holds whatever was printed in the pane, passwords and tokens
+> included. Leave it off if that matters on your machine.
 
 ## Configuration
 
@@ -353,34 +369,62 @@ continuum's `@continuum-restore`, so the two don't both rebuild your sessions.
 
 ## FAQ
 
-**Will it run my commands after a reboot?**
+<details>
+<summary><b>Will it run my commands after a reboot?</b></summary>
+
 Only viewers such as vim, less and `tail -f`, and only without options that
 run commands. Everything else is typed at the prompt and waits for you to press
 Enter, unless you list it under `run` in the config.
 
-**Where is my data, and who can read it?**
+</details>
+
+<details>
+<summary><b>Where is my data, and who can read it?</b></summary>
+
 On your machine, in `~/.local/state/tmuxresume`, readable only by you. Nothing
 is sent anywhere. Pane output is saved only if you turn it on.
 
-**Will it slow tmux down?**
+</details>
+
+<details>
+<summary><b>Will it slow tmux down?</b></summary>
+
 The watcher looks at tmux every two seconds and only writes when something
 changed. Pane output, when it's on, is read only from panes that printed
 something.
 
-**Can I keep tmux-resurrect installed?**
+</details>
+
+<details>
+<summary><b>Can I keep tmux-resurrect installed?</b></summary>
+
 Yes. They don't share files. If you use continuum's restore on start and turn
 on tmuxresume's too, turn one of them off.
 
-**Does it work on servers and over SSH?**
+</details>
+
+<details>
+<summary><b>Does it work on servers and over SSH?</b></summary>
+
 Yes. It runs wherever tmux runs, including a remote machine you SSH into, and
 needs nothing but tmux.
 
-**Which tmux versions?**
+</details>
+
+<details>
+<summary><b>Which tmux versions?</b></summary>
+
 3.0 or newer, and 3.2 or newer for the popup picker. CI runs on tmux 3.2 and
 3.4 on Linux and the latest on macOS.
 
-**Windows?**
+</details>
+
+<details>
+<summary><b>Windows?</b></summary>
+
 Use it inside WSL. tmux itself doesn't run natively on Windows.
+
+</details>
 
 ## Uninstall
 
