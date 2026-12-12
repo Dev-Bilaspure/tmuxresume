@@ -2,3 +2,5 @@ dist/
 /tmuxresume
 coverage.out
 completions/
+/bin/
+/plugin.log
