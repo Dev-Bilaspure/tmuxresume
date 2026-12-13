@@ -1122,3 +1122,80 @@ func TestBoundCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestInitOffersToImportResurrect(t *testing.T) {
+	home, state := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", socketDir(t))
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	saves := filepath.Join(home, ".tmux", "resurrect")
+	data, err := os.ReadFile("../resurrect/testdata/last.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(saves, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(saves, "last"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(state, "tmux.conf")
+	if err := os.WriteFile(conf, []byte(watchLine+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	initWith := func(input string) string {
+		t.Helper()
+		var out bytes.Buffer
+		root := newRoot(&app{in: strings.NewReader(input), out: &out, errOut: &out}, "test")
+		root.SetArgs([]string{"init", "--file", conf})
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%v\n%s", err, out.String())
+		}
+		return out.String()
+	}
+	out := initWith("y\nn\nn\n")
+	if !strings.Contains(out, "Found a tmux-resurrect save from") || !strings.Contains(out, "2 new sessions: dev, ops") || !strings.Contains(out, "Imported dev (3 windows)") {
+		t.Errorf("first init:\n%s", out)
+	}
+	if out := initWith("n\nn\n"); strings.Contains(out, "tmux-resurrect") {
+		t.Errorf("offered an import that was already done:\n%s", out)
+	}
+}
+
+func TestInitAndDoctorWarnAboutContinuum(t *testing.T) {
+	home, state := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", socketDir(t))
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	conf := filepath.Join(home, ".tmux.conf")
+	if err := os.WriteFile(conf, []byte("set -g @continuum-restore 'on'\n"+watchLine+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(input string, args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		root := newRoot(&app{in: strings.NewReader(input), out: &out, errOut: &out}, "test")
+		root.SetArgs(args)
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out.String())
+		}
+		return out.String()
+	}
+	out := run("y\nn\n", "init")
+	if !strings.Contains(out, "tmux-continuum also restores sessions") || !strings.Contains(out, continuumClash) {
+		t.Errorf("init turning restore on:\n%s", out)
+	}
+	if out := run("", "init", "--yes"); !strings.Contains(out, continuumClash) {
+		t.Errorf("init with restore already on:\n%s", out)
+	}
+	if out := run("", "doctor"); !strings.Contains(out, "@continuum-restore is on too") {
+		t.Errorf("doctor:\n%s", out)
+	}
+}
