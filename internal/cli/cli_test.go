@@ -1105,7 +1105,7 @@ func TestInitOffersAnotherPickerKey(t *testing.T) {
 			t.Errorf("%s: init said:\n%s", tc.name, said)
 		}
 		data, _ := os.ReadFile(filepath.Join(state, "config.toml"))
-		if got := strings.Contains(string(data), "key ="); got != (tc.key != "") || !strings.Contains(string(data), tc.key) {
+		if got := regexp.MustCompile(`(?m)^key = `).MatchString(string(data)); got != (tc.key != "") || !strings.Contains(string(data), tc.key) {
 			t.Errorf("%s: config is:\n%s", tc.name, data)
 		}
 	}
