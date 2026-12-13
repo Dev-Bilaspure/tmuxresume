@@ -299,7 +299,7 @@ func (b *builder) window(w snapshot.Window, first bool, starts [][]string) ([]st
 	}
 
 	for j, p := range w.Panes[1:] {
-		args := []string{"split-window", "-d", "-t", pane, "-c", b.dir(p.Cwd), "-P", "-F", "#{pane_id}"}
+		args := []string{"split-window", "-d", "-t", panes[len(panes)-1], "-c", b.dir(p.Cwd), "-P", "-F", "#{pane_id}"}
 		id, err := b.r.Run(append(args, starts[j+1]...)...)
 		if err != nil {
 			return panes, err
