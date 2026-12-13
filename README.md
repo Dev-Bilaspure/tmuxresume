@@ -129,8 +129,9 @@ you saved most recently and the empty one is closed. If you started
 session you've already started using is never touched.
 
 > [!NOTE]
-> Restore on start is off by default, since it starts your coding agents
-> without asking.
+> Restore on start is off by default: when it's on, starting tmux also starts
+> every Claude Code, Codex and OpenCode session you had open, before you've
+> asked for anything.
 
 ## What comes back
 

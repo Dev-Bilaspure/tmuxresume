@@ -66,7 +66,7 @@ func (a *app) init(file string, yes bool) error {
 	if _, err := exec.LookPath("tmuxresume"); err != nil {
 		a.warnf("tmuxresume is not on your PATH, so tmux won't be able to start it. Put it in a directory on your PATH.")
 	}
-	if !yes && !a.cfg.Restore.OnStart && a.confirm("\nBring your saved sessions back on their own whenever tmux starts?\nTheir coding agents will start without asking.") {
+	if !yes && !a.cfg.Restore.OnStart && a.confirm("\nBring your saved sessions back on their own whenever tmux starts?\nThis also starts the Claude Code, Codex and OpenCode sessions they had open.") {
 		if err := a.setConfig("restore", "on_start", "true"); err != nil {
 			return err
 		}
