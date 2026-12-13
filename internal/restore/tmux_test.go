@@ -313,7 +313,7 @@ func TestRestoreTypesACommandStartingWithADash(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() (bool, string) {
-		out, _ := c.Run("capture-pane", "-p", "-t", "=dash:0")
+		out, _ := c.Run("capture-pane", "-p", "-J", "-t", "=dash:0")
 		return strings.Contains(out, "-sh --login"), out
 	})
 }
