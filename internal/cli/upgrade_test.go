@@ -63,6 +63,31 @@ func TestReplacement(t *testing.T) {
 	}
 }
 
+func TestReplacementFollowsAReinstalledSymlink(t *testing.T) {
+	bin, cellar := t.TempDir(), t.TempDir()
+	link := filepath.Join(bin, "tmuxresume")
+	for _, v := range []string{"0.2.0", "0.2.1"} {
+		if err := os.MkdirAll(filepath.Join(cellar, v), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeScript(t, filepath.Join(cellar, v, "tmuxresume"), "exit 0")
+	}
+	if err := os.Symlink(filepath.Join(cellar, "0.2.0", "tmuxresume"), link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		_ = os.Remove(link)
+		_ = os.Symlink(filepath.Join(cellar, "0.2.1", "tmuxresume"), link)
+	}()
+	if got := replacement(ctx, "tmuxresume", 10*time.Millisecond); got != link {
+		t.Errorf("a symlink moved to a new version wasn't noticed: %q", got)
+	}
+}
+
 func TestWatcherSwitchesToAnUpgradedBinary(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not installed")
