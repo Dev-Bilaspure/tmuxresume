@@ -114,6 +114,14 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitFor(t, func() (bool, string) {
+		procs, err := proc.Load()
+		if err != nil {
+			return false, err.Error()
+		}
+		args := procs.Args(agentPID)
+		return len(args) > 0 && filepath.Base(args[0]) == "claude", strings.Join(args, " ")
+	})
 	run("select-window", "-t", "=src:3")
 
 	claudes := claudeDir(t, true)
