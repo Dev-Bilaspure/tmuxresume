@@ -96,7 +96,7 @@ func (a *app) init(file string, yes bool) error {
 	return nil
 }
 
-var spareKeys = []string{"T", "B", "G", "V", "Z", "O"}
+var spareKeys = []string{"B", "G", "V", "Z", "O"}
 
 // choosePickerKey offers another key for the picker when the configured one
 // is bound to something else in tmux.

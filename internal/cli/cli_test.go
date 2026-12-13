@@ -1083,7 +1083,7 @@ func TestInitOffersAnotherPickerKey(t *testing.T) {
 		args        []string
 		key, said   string
 	}{
-		{"suggested", "n\nn\n\n", nil, `key = "T"`, "Inside tmux, prefix + T opens them"},
+		{"suggested", "n\nn\n\n", nil, `key = "B"`, "Inside tmux, prefix + B opens them"},
 		{"taken too", "n\nn\nG\n", nil, "", "prefix + G is taken too (display-message mine)"},
 		{"unattended", "", []string{"--yes"}, "", "Choose a key for the picker under [picker]"},
 	} {
