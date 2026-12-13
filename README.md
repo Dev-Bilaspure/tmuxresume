@@ -52,6 +52,9 @@ The demo shows the core of it. Here's everything it does:
 - **Careful with commands.** Viewers such as vim, less and `tail -f` start
   again. Anything else, like `npm run dev` or `ssh`, is typed at the prompt but
   never run behind your back.
+- **Everything stays on your machine.** tmuxresume never connects to the
+  network: no telemetry, no update checks, no account. Sessions are plain files
+  in `~/.local/state/tmuxresume`, readable only by you.
 - **Moving from tmux-resurrect** takes one command, `tmuxresume import`.
 
 It's a single binary for macOS, Linux and FreeBSD, with tmux 3.0 or newer.
@@ -386,8 +389,14 @@ Enter, unless you list it under `run` in the config.
 <details>
 <summary><b>Where is my data, and who can read it?</b></summary>
 
-On your machine, in `~/.local/state/tmuxresume`, readable only by you. Nothing
-is sent anywhere. Pane output is saved only if you turn it on.
+On your machine, in `~/.local/state/tmuxresume`, readable only by you.
+tmuxresume itself makes no network connections at all: it runs tmux and reads
+and writes files on disk. Pane output is saved only if you turn it on.
+
+Two things around it do use the network. Installing or updating downloads the
+binary from GitHub, whether through the TPM plugin, Homebrew or a release
+package. And the coding agents it resumes, such as Claude Code, connect to their
+own services as they always do; tmuxresume only starts them again.
 
 </details>
 
@@ -440,10 +449,11 @@ which deletes the plugin and the binary it downloaded.
 
 ## Contributing
 
-Bug reports and ideas are welcome in
-[issues](https://github.com/Dev-Bilaspure/tmuxresume/issues). If something
-didn't come back the way you expected, `tmuxresume doctor` and the watcher's log
-in `~/.local/state/tmuxresume/default/watch.log` help a lot. Releases follow
+Bug reports, fixes and ideas are welcome. If something didn't come back the way
+you expected, [open an issue](https://github.com/Dev-Bilaspure/tmuxresume/issues/new/choose)
+with the output of `tmuxresume doctor`. [CONTRIBUTING.md](CONTRIBUTING.md)
+covers building, testing and pull requests, and [SECURITY.md](SECURITY.md) how
+to report a security problem privately. Releases follow
 [RELEASING.md](RELEASING.md).
 
 ## License
