@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -78,5 +79,17 @@ func (t *Table) Args(pid int) []string {
 		}
 		return nil
 	}
-	return a
+	return untitled(a)
+}
+
+// untitled undoes a process title. A program that sets one, as npm does,
+// writes its whole command line over its first argument and blanks the rest.
+func untitled(args []string) []string {
+	if !strings.Contains(args[0], " ") || slices.ContainsFunc(args[1:], func(a string) bool { return a != "" }) {
+		return args
+	}
+	if _, err := os.Stat(args[0]); err == nil {
+		return args
+	}
+	return strings.Fields(args[0])
 }
