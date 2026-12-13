@@ -32,7 +32,7 @@ cut() {
 		*) fx="" ;;
 		esac
 		ffmpeg -nostdin -v error -y -ss "$start" -to "$end" -i /raw.mov -an \
-			-vf "$(mask "$pointer")crop=2910:1776:0:72,scale=1280:-2:flags=lanczos,setpts=(PTS-STARTPTS)/$speed,fps=25,pad=iw:ih+$band:0:$band:color=0x161b22,drawtext=fontfile=$semibold:textfile=$work/caption-$caption:fontsize=34:fontcolor=0xf0f6fc:x=(w-tw)/2:y=($band-th)/2+10$fx" \
+			-vf "$(mask "$pointer")crop=2910:1776:0:72,scale=1280:-2:flags=lanczos,setpts=(PTS-STARTPTS)/$speed,fps=25,pad=iw:ih+$band:0:0:color=0x161b22,drawtext=fontfile=$semibold:textfile=$work/caption-$caption:fontsize=34:fontcolor=0xf0f6fc:x=(w-tw)/2:y=h-$band+($band-th)/2$fx" \
 			-c:v libx264 -preset slow -crf 16 -pix_fmt yuv420p "$work/$name-$n.mp4"
 		echo "file '$work/$name-$n.mp4'" >>"$work/$name.list"
 	done
