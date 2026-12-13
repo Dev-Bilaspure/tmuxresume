@@ -34,6 +34,7 @@ type app struct {
 	answers     *bufio.Reader
 	out, errOut io.Writer
 	interactive bool
+	style       style
 }
 
 func (a *app) setup(socketName, socketPath string) error {
@@ -108,7 +109,10 @@ func (a *app) warnf(format string, args ...any) {
 }
 
 func (a *app) confirm(prompt string) bool {
-	answer := strings.ToLower(a.ask(prompt + " [y/N] "))
+	if !strings.HasSuffix(prompt, "\n") {
+		prompt += " "
+	}
+	answer := strings.ToLower(a.ask(prompt + "[y/N] "))
 	return answer == "y" || answer == "yes"
 }
 

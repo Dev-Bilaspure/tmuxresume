@@ -64,8 +64,8 @@ func (a *app) offerImport() error {
 	if len(names) == 0 {
 		return nil
 	}
-	prompt := fmt.Sprintf("\nFound a tmux-resurrect save from %s with %s: %s.\nImport them?",
-		savedAt(snaps[0].SavedAt), count(len(names), "new session"), strings.Join(names, ", "))
+	prompt := a.style.question(fmt.Sprintf("Import the %s tmux-resurrect saved?", count(len(names), "new session")),
+		fmt.Sprintf("%s, from its save on %s.", strings.Join(names, ", "), savedAt(snaps[0].SavedAt)))
 	if !a.confirm(prompt) {
 		return nil
 	}
@@ -109,7 +109,7 @@ func (a *app) importSnapshots(file string, snaps []snapshot.Snapshot) error {
 		if err := a.store.Save(s, a.cfg.Watch.History); err != nil {
 			return err
 		}
-		fmt.Fprintf(a.out, "Imported %s (%s).\n", s.Session, count(len(s.Windows), "window"))
+		fmt.Fprintln(a.out, a.style.done(fmt.Sprintf("Imported %s (%s).", s.Session, count(len(s.Windows), "window"))))
 		imported++
 	}
 	switch {
