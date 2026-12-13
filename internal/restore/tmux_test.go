@@ -303,3 +303,17 @@ func TestRestoreShowsSavedOutputInTmux(t *testing.T) {
 		t.Errorf("pane is in %s, want %s", cwd, work)
 	}
 }
+
+func TestRestoreTypesACommandStartingWithADash(t *testing.T) {
+	c := startServer(t)
+	s := snapshot.Snapshot{Session: "dash", Windows: []snapshot.Window{{Index: 0, Name: "w", Panes: []snapshot.Pane{
+		{Cwd: dir(t), Program: snapshot.Program{Kind: snapshot.Command, Command: []string{"-sh", "--login"}}},
+	}}}}
+	if err := Restore(c, s, Options{Agents: []agent.Agent{}, PromptWait: 3 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() (bool, string) {
+		out, _ := c.Run("capture-pane", "-p", "-J", "-t", "=dash:0")
+		return strings.Contains(out, "-sh --login"), out
+	})
+}

@@ -113,11 +113,11 @@ func TestRestore(t *testing.T) {
 		"set-option -t '=schema:' @tmuxresume-origin 1765000000",
 		"split-window -d -t %0 -c /work/auth -P -F '#{pane_id}'",
 		"select-layout -t %0 'b25d,200x50,0,0{100x50,0,0,0,99x50,101,0,1}'",
-		"send-keys -t %0 -l 'claude --resume "+id+" --model opus'",
+		"send-keys -t %0 -l -- 'claude --resume "+id+" --model opus'",
 		"send-keys -t %0 Enter",
 		"select-pane -t %1",
 		"new-window -d -t '=schema:2' -c /work/api -P -F '#{window_index}"+tmux.Sep+"#{pane_id}'",
-		"send-keys -t %2 -l 'npm run dev'",
+		"send-keys -t %2 -l -- 'npm run dev'",
 		"select-window -t '=schema:2'",
 	)
 	if slices.Contains(r.calls, "send-keys -t %2 Enter") {
@@ -137,7 +137,7 @@ func TestRestoreRestartsSafePrograms(t *testing.T) {
 	if err := Restore(r, snap, Options{DirExists: exists}); err != nil {
 		t.Fatal(err)
 	}
-	r.has(t, "send-keys -t %0 -l 'nvim main.go'", "send-keys -t %0 Enter", "send-keys -t %1 -l 'vim -c wq main.go'")
+	r.has(t, "send-keys -t %0 -l -- 'nvim main.go'", "send-keys -t %0 Enter", "send-keys -t %1 -l -- 'vim -c wq main.go'")
 	if slices.Contains(r.calls, "send-keys -t %1 Enter") {
 		t.Error("ran a vim that runs commands on start")
 	}
@@ -158,7 +158,7 @@ func TestRestoreOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.has(t,
-		"send-keys -t %0 -l 'claude --resume --model opus'",
+		"send-keys -t %0 -l -- 'claude --resume --model opus'",
 		"new-window -d -t '=copy:2' -c /home/me -P -F '#{window_index}"+tmux.Sep+"#{pane_id}'",
 		"send-keys -t %2 Enter",
 	)
@@ -199,7 +199,7 @@ func TestRestoreWaitsForPrompt(t *testing.T) {
 	if time.Since(start) > time.Second {
 		t.Error("did not give up on a pane that never draws a prompt")
 	}
-	stuck.has(t, "send-keys -t %2 -l 'npm run dev'")
+	stuck.has(t, "send-keys -t %2 -l -- 'npm run dev'")
 }
 
 type promptRunner struct {
@@ -339,7 +339,7 @@ func TestReopenWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.has(t, "new-window -d -t '=schema:4' -c /work/api -P -F "+shell.Quote("#{window_index}"+tmux.Sep+"#{pane_id}"), "send-keys -t %0 -l 'npm run dev'")
+	r.has(t, "new-window -d -t '=schema:4' -c /work/api -P -F "+shell.Quote("#{window_index}"+tmux.Sep+"#{pane_id}"), "send-keys -t %0 -l -- 'npm run dev'")
 	if focus != "%0" {
 		t.Errorf("focus = %s", focus)
 	}
@@ -365,7 +365,7 @@ func TestReopenPane(t *testing.T) {
 	if pane != "%9" {
 		t.Errorf("pane = %s", pane)
 	}
-	r.has(t, "split-window -d -t %1 -c /b -P -F '#{pane_id}'", "select-layout -t %9 lay", "set-option -p -t %9 @tmuxresume-ready 1", "send-keys -t %9 -l htop", "send-keys -t %9 Enter")
+	r.has(t, "split-window -d -t %1 -c /b -P -F '#{pane_id}'", "select-layout -t %9 lay", "set-option -p -t %9 @tmuxresume-ready 1", "send-keys -t %9 -l -- htop", "send-keys -t %9 Enter")
 
 	r = &fakeRunner{panes: 9, replies: map[string][]string{"list-panes": {"%3\n%4", "%9\n%3\n%4"}}}
 	if _, err := ReopenPane(r, w, 0, Options{DirExists: exists}); err != nil {
@@ -415,7 +415,7 @@ func TestRestoreQuotesForTheShell(t *testing.T) {
 	if err := Restore(r, s, Options{DirExists: exists, Agents: []agent.Agent{}, PromptWait: time.Millisecond}); err != nil {
 		t.Fatal(err)
 	}
-	r.has(t, `send-keys -t %0 -l 'vim '\''it\'\''s.txt'\'''`)
+	r.has(t, `send-keys -t %0 -l -- 'vim '\''it\'\''s.txt'\'''`)
 
 	var warned string
 	r = &fakeRunner{replies: map[string][]string{"show-options": {"/usr/bin/nu"}}}
