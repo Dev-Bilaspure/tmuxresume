@@ -354,7 +354,7 @@ func (b *builder) launch(l launch) error {
 		return nil
 	}
 	b.waitForPrompt(l)
-	if _, err := b.r.Run("send-keys", "-t", l.pane, "-l", command); err != nil {
+	if _, err := b.r.Run("send-keys", "-t", l.pane, "-l", "--", command); err != nil {
 		return err
 	}
 	if !run {
