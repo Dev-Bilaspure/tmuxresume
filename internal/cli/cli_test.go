@@ -1271,3 +1271,13 @@ func TestInitSaysWhatTheWatcherLineDoes(t *testing.T) {
 		}
 	}
 }
+
+func TestConfirmSpacesTheChoices(t *testing.T) {
+	var out bytes.Buffer
+	a := &app{in: strings.NewReader("\n\n"), out: &out}
+	a.confirm("Go on?")
+	a.confirm("Add this?\n\n  line\n\n")
+	if want := "Go on? [y/N] Add this?\n\n  line\n\n[y/N] "; out.String() != want {
+		t.Errorf("printed %q, want %q", out.String(), want)
+	}
+}
