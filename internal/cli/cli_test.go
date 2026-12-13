@@ -1233,3 +1233,32 @@ func TestInitWritesTheConfigTemplate(t *testing.T) {
 		t.Errorf("turning restore on gave:\n%s", data)
 	}
 }
+
+func TestDoctorShowsTheConfigFile(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "config.toml")
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", socketDir(t))
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", cfgPath)
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	doctor := func() string {
+		t.Helper()
+		var out bytes.Buffer
+		root := newRoot(&app{out: &out, errOut: &out}, "test")
+		root.SetArgs([]string{"doctor"})
+		if err := root.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	if out := doctor(); !strings.Contains(out, "config     using defaults; `tmuxresume init` writes "+cfgPath) {
+		t.Errorf("doctor without a config:\n%s", out)
+	}
+	if err := os.WriteFile(cfgPath, []byte("[picker]\nkey = \"T\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := doctor(); !strings.Contains(out, "config     "+cfgPath+"\n") {
+		t.Errorf("doctor with a config:\n%s", out)
+	}
+}
