@@ -244,7 +244,15 @@ func sameProgram(name, command string) bool {
 }
 
 func (c Capturer) interactiveShell(pid int) bool {
-	return shell.IsShell(c.Procs.Name(pid)) && !shell.RunsScript(c.Procs.Args(pid))
+	args := c.Procs.Args(pid)
+	return (shell.IsShell(c.Procs.Name(pid)) || loginShell(args)) && !shell.RunsScript(args)
+}
+
+// loginShell spots a shell started as a login shell, whose first argument
+// begins with a dash, even while its name still reads as the tmux process
+// that is starting it.
+func loginShell(args []string) bool {
+	return len(args) > 0 && strings.HasPrefix(args[0], "-") && shell.IsShell(filepath.Base(args[0][1:]))
 }
 
 // wrapper reports whether pid is a shell running a command, as tmux starts
