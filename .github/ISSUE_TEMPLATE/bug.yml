@@ -1,0 +1,52 @@
+name: Bug report
+description: Something didn't save or come back the way it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected to come back, and what did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce it
+      placeholder: |
+        1. Open a session with ...
+        2. Restart tmux
+        3. Run `tmuxresume resume ...`
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `tmuxresume doctor`
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Output of `tmuxresume --version` and `tmux -V`, and your OS.
+      placeholder: tmuxresume version 0.1.0, tmux 3.5a, macOS 26
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options:
+        - Homebrew
+        - TPM
+        - deb, rpm or apk package
+        - go install
+        - Release binary
+  - type: textarea
+    id: log
+    attributes:
+      label: Watcher log
+      description: >
+        From `~/.local/state/tmuxresume/default/watch.log`, if anything looks
+        relevant. Leave out anything private.
+      render: text
