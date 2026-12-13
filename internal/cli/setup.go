@@ -66,11 +66,27 @@ func (a *app) init(file string, yes bool) error {
 	if _, err := exec.LookPath("tmuxresume"); err != nil {
 		a.warnf("tmuxresume is not on your PATH, so tmux won't be able to start it. Put it in a directory on your PATH.")
 	}
-	if !yes && !a.cfg.Restore.OnStart && a.confirm("\nBring your saved sessions back on their own whenever tmux starts?\nThis also starts the Claude Code, Codex and OpenCode sessions they had open.") {
+	if !yes {
+		if err := a.offerImport(); err != nil {
+			return err
+		}
+	}
+	continuum := a.continuumRestores(conf)
+	question := "\nBring your saved sessions back on their own whenever tmux starts?\nThis also starts the Claude Code, Codex and OpenCode sessions they had open."
+	if continuum {
+		question += "\ntmux-continuum also restores sessions when tmux starts (@continuum-restore is on)."
+	}
+	switch {
+	case !yes && !a.cfg.Restore.OnStart && a.confirm(question):
 		if err := a.setConfig("restore", "on_start", "true"); err != nil {
 			return err
 		}
 		fmt.Fprintf(a.out, "Turned on restore on start in %s.\n", tildify(a.cfgPath))
+		if continuum {
+			fmt.Fprintln(a.out, continuumClash)
+		}
+	case a.cfg.Restore.OnStart && continuum:
+		fmt.Fprintln(a.out, "\n"+continuumClash)
 	}
 	if !yes && a.cfg.Restore.Scrollback == 0 && a.confirm("\nAlso bring back what your panes showed, such as the last test run?\nIt is kept on disk, readable only by you, and may include secrets that were printed.") {
 		if err := a.setConfig("restore", "scrollback", strconv.Itoa(defaultScrollback)); err != nil {
@@ -297,9 +313,12 @@ func (a *app) doctor() {
 		tracking += " (no config file, using defaults)"
 	}
 	check(true, "tracking", tracking)
-	if a.cfg.Restore.OnStart {
+	switch {
+	case a.cfg.Restore.OnStart && a.continuumRestores(string(data)):
+		check(false, "restore", "sessions come back when tmux starts, but tmux-continuum's @continuum-restore is on too; turn one off")
+	case a.cfg.Restore.OnStart:
 		check(true, "restore", "sessions come back when tmux starts")
-	} else {
+	default:
 		check(true, "restore", "by hand with `tmuxresume resume` (set on_start under [restore] to automate)")
 	}
 	if n := a.cfg.Restore.Scrollback; n > 0 {

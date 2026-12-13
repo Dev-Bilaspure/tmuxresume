@@ -6,11 +6,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Dev-Bilaspure/tmuxresume/internal/agent"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/resurrect"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
 )
 
 func importCmd(a *app) *cobra.Command {
@@ -32,30 +35,71 @@ func importCmd(a *app) *cobra.Command {
 
 func (a *app) importResurrect(file string) error {
 	if file == "" {
-		dir := resurrect.Dir()
-		if custom, err := a.tmux.Run("show-options", "-gqv", "@resurrect-dir"); err == nil && custom != "" {
-			dir = resurrect.ExpandDir(custom)
-		}
-		file = filepath.Join(dir, "last")
+		file = a.resurrectSave()
 	}
-	f, err := os.Open(file)
+	snaps, err := readResurrect(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("no tmux-resurrect save at %s", tildify(file))
 	}
 	if err != nil {
 		return err
 	}
+	return a.importSnapshots(file, snaps)
+}
+
+// offerImport asks to bring in the sessions tmux-resurrect saved that
+// tmuxresume doesn't have yet. Without a readable save it says nothing.
+func (a *app) offerImport() error {
+	file := a.resurrectSave()
+	snaps, err := readResurrect(file)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, s := range snaps {
+		if !a.saved(s.Session) {
+			names = append(names, s.Session)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	prompt := fmt.Sprintf("\nFound a tmux-resurrect save from %s with %s: %s.\nImport them?",
+		savedAt(snaps[0].SavedAt), count(len(names), "new session"), strings.Join(names, ", "))
+	if !a.confirm(prompt) {
+		return nil
+	}
+	return a.importSnapshots(file, snaps)
+}
+
+// resurrectSave is tmux-resurrect's latest save, in @resurrect-dir if set.
+func (a *app) resurrectSave() string {
+	dir := resurrect.Dir()
+	if custom, err := a.tmux.Run("show-options", "-gqv", "@resurrect-dir"); err == nil && custom != "" {
+		dir = resurrect.ExpandDir(custom)
+	}
+	return filepath.Join(dir, "last")
+}
+
+func readResurrect(file string) ([]snapshot.Snapshot, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	host, _ := os.Hostname()
 	snaps, err := resurrect.Parse(f, agent.Load(), info.ModTime(), host)
 	if err != nil {
-		return fmt.Errorf("%s: %w", tildify(file), err)
+		return nil, fmt.Errorf("%s: %w", tildify(file), err)
 	}
+	return snaps, nil
+}
 
+func (a *app) importSnapshots(file string, snaps []snapshot.Snapshot) error {
 	imported := 0
 	for _, s := range snaps {
 		if a.saved(s.Session) {
@@ -76,3 +120,16 @@ func (a *app) importResurrect(file string) error {
 	}
 	return nil
 }
+
+var continuumRestore = regexp.MustCompile(`(?m)^[ \t]*set(-option)?\b.*@continuum-restore\s+['"]?on\b`)
+
+// continuumRestores reports whether tmux-continuum is set to restore
+// sessions when tmux starts, as tmuxresume's restore on start does.
+func (a *app) continuumRestores(conf string) bool {
+	if v, err := a.tmux.Run("show-options", "-gqv", "@continuum-restore"); err == nil && v == "on" {
+		return true
+	}
+	return continuumRestore.MatchString(conf)
+}
+
+const continuumClash = "Turn off tmux-continuum's @continuum-restore, or both will rebuild your sessions when tmux starts."
