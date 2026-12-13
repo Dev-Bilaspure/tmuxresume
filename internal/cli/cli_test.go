@@ -1105,7 +1105,7 @@ func TestInitOffersAnotherPickerKey(t *testing.T) {
 			t.Errorf("%s: init said:\n%s", tc.name, said)
 		}
 		data, _ := os.ReadFile(filepath.Join(state, "config.toml"))
-		if got := strings.Contains(string(data), "key ="); got != (tc.key != "") || !strings.Contains(string(data), tc.key) {
+		if got := regexp.MustCompile(`(?m)^key = `).MatchString(string(data)); got != (tc.key != "") || !strings.Contains(string(data), tc.key) {
 			t.Errorf("%s: config is:\n%s", tc.name, data)
 		}
 	}
@@ -1197,5 +1197,39 @@ func TestInitAndDoctorWarnAboutContinuum(t *testing.T) {
 	}
 	if out := run("", "doctor"); !strings.Contains(out, "@continuum-restore is on too") {
 		t.Errorf("doctor:\n%s", out)
+	}
+}
+
+func TestInitWritesTheConfigTemplate(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "config.toml")
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", socketDir(t))
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", cfgPath)
+	conf := filepath.Join(state, "tmux.conf")
+	if err := os.WriteFile(conf, []byte(watchLine+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	initWith := func(input string) string {
+		t.Helper()
+		var out bytes.Buffer
+		root := newRoot(&app{in: strings.NewReader(input), out: &out, errOut: &out}, "test")
+		root.SetArgs([]string{"init", "--file", conf})
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%v\n%s", err, out.String())
+		}
+		return out.String()
+	}
+	if out := initWith("n\nn\n"); !strings.Contains(out, "Every setting is listed in "+cfgPath) {
+		t.Errorf("init didn't say where the settings are:\n%s", out)
+	}
+	if data, _ := os.ReadFile(cfgPath); string(data) != config.Template {
+		t.Errorf("config is:\n%s", data)
+	}
+	initWith("y\nn\n")
+	data, _ := os.ReadFile(cfgPath)
+	if !strings.Contains(string(data), "\non_start = true\n") || strings.Contains(string(data), "# on_start = false") || !strings.Contains(string(data), "# scrollback = 0") {
+		t.Errorf("turning restore on gave:\n%s", data)
 	}
 }

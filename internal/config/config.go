@@ -101,10 +101,50 @@ func Match(pattern, s string) bool {
 	return regexp.MustCompile("^" + expr + "$").MatchString(s)
 }
 
+// Template is the file init writes: every setting with its default, commented
+// out, so the file itself shows what can be changed.
+const Template = `# tmuxresume settings. Each one is shown commented out, with its default;
+# remove the # in front of a setting to change it. Changes apply without
+# restarting tmux, except to watch.interval.
+
+# Sessions to record, by name or glob such as "work-*". tmuxresume track
+# and untrack edit these for you.
+# track = ["*"]
+# ignore = []
+
+[watch]
+# How often to look for changes.
+# interval = "2s"
+# How long a removal must last before it's saved, so a shutdown closing
+# everything one by one doesn't overwrite your sessions.
+# grace = "15s"
+# Recent snapshots to keep, besides hourly and daily ones.
+# history = 20
+
+[restore]
+# Bring saved sessions back whenever tmux starts. This also starts the
+# Claude Code, Codex and OpenCode sessions they had open.
+# on_start = false
+# Commands to start on restore instead of just typing, such as "npm run dev".
+# run = []
+# Lines of output each pane brings back; 0 is off. The output is kept on
+# disk and can include secrets that were printed.
+# scrollback = 0
+
+[picker]
+# prefix + this key opens the session picker; "" for none.
+# key = "R"
+`
+
 var tableHeader = regexp.MustCompile(`^\s*\[`)
 
-// SetList rewrites a top-level `key = [...]` line in place so the rest of
-// the user's file, comments included, survives.
+func assignment(key string) (live, example *regexp.Regexp) {
+	k := regexp.QuoteMeta(key)
+	return regexp.MustCompile(`^\s*` + k + `\s*=`), regexp.MustCompile(`^\s*#\s*` + k + `\s*=`)
+}
+
+// SetList rewrites a top-level `key = [...]` line, or its commented example,
+// in place so the rest of the user's file, comments included, survives.
 func SetList(content, key string, values []string) (string, error) {
 	quoted := make([]string, len(values))
 	for i, v := range values {
@@ -113,18 +153,26 @@ func SetList(content, key string, values []string) (string, error) {
 	line := fmt.Sprintf("%s = [%s]", key, strings.Join(quoted, ", "))
 
 	lines := strings.Split(content, "\n")
-	assign := regexp.MustCompile(`^\s*` + regexp.QuoteMeta(key) + `\s*=`)
+	live, example := assignment(key)
+	at := -1
 	for i, l := range lines {
 		if tableHeader.MatchString(l) {
 			break
 		}
-		if assign.MatchString(l) {
+		if live.MatchString(l) {
 			if strings.Count(l, "[") != strings.Count(l, "]") {
 				return "", fmt.Errorf("%q spans several lines; edit it by hand", key)
 			}
 			lines[i] = line
 			return strings.Join(lines, "\n"), nil
 		}
+		if at < 0 && example.MatchString(l) {
+			at = i
+		}
+	}
+	if at >= 0 {
+		lines[at] = line
+		return strings.Join(lines, "\n"), nil
 	}
 	if content == "" {
 		return line + "\n", nil
@@ -133,21 +181,30 @@ func SetList(content, key string, values []string) (string, error) {
 }
 
 // Set writes `key = value` into [table], replacing an existing assignment or
-// adding the key, and the table if need be, while keeping the rest of the file.
+// its commented example, or adding the key, and the table if need be, while
+// keeping the rest of the file.
 func Set(content, table, key, value string) string {
 	line := key + " = " + value
 	header := regexp.MustCompile(`^\s*\[\s*` + regexp.QuoteMeta(table) + `\s*\]`)
-	assign := regexp.MustCompile(`^\s*` + regexp.QuoteMeta(key) + `\s*=`)
+	live, example := assignment(key)
 	lines := strings.Split(content, "\n")
 	for i, l := range lines {
 		if !header.MatchString(l) {
 			continue
 		}
+		at := -1
 		for j := i + 1; j < len(lines) && !tableHeader.MatchString(lines[j]); j++ {
-			if assign.MatchString(lines[j]) {
+			if live.MatchString(lines[j]) {
 				lines[j] = line
 				return strings.Join(lines, "\n")
 			}
+			if at < 0 && example.MatchString(lines[j]) {
+				at = j
+			}
+		}
+		if at >= 0 {
+			lines[at] = line
+			return strings.Join(lines, "\n")
 		}
 		return strings.Join(slices.Insert(lines, i+1, line), "\n")
 	}

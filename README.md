@@ -294,7 +294,10 @@ session's.
 
 ## Configuration
 
-Optional. `~/.config/tmuxresume/config.toml` (or under `$XDG_CONFIG_HOME`):
+Settings live in `~/.config/tmuxresume/config.toml` (or under
+`$XDG_CONFIG_HOME`). `tmuxresume init` creates it with every setting listed,
+commented out with its default, so you can open the file and remove the `#` in
+front of whatever you want to change. All of them:
 
 ```toml
 # sessions to record; globs work. Default: every session

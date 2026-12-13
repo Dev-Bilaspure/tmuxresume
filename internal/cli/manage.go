@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -107,8 +106,8 @@ func trackCmd(a *app, track bool) *cobra.Command {
 }
 
 func (a *app) setTracking(names []string, track bool) error {
-	data, err := os.ReadFile(a.cfgPath)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	content, err := a.configText()
+	if err != nil {
 		return err
 	}
 	trackList, ignore := tracking(a.cfg, names, track)
@@ -121,7 +120,7 @@ func (a *app) setTracking(names []string, track bool) error {
 			}
 		}
 	}
-	content, err := config.SetList(string(data), "track", trackList)
+	content, err = config.SetList(content, "track", trackList)
 	if err != nil {
 		return fmt.Errorf("%s: %w", a.cfgPath, err)
 	}
