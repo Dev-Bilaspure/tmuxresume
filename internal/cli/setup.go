@@ -95,6 +95,13 @@ func (a *app) init(file string, yes bool) error {
 		fmt.Fprintf(a.out, "Turned on scrollback in %s: the last %d lines of each pane come back.\n", tildify(a.cfgPath), defaultScrollback)
 	}
 
+	_, err = a.tmux.Sessions()
+	running := !errors.Is(err, tmux.ErrNoServer)
+	if running {
+		if err := a.choosePickerKey(yes); err != nil {
+			return err
+		}
+	}
 	if _, err := os.Stat(a.cfgPath); errors.Is(err, fs.ErrNotExist) {
 		if err := a.writeConfig(config.Template); err != nil {
 			return err
@@ -102,12 +109,9 @@ func (a *app) init(file string, yes bool) error {
 	}
 	fmt.Fprintf(a.out, "\nEvery setting is listed in %s.\n", tildify(a.cfgPath))
 
-	if _, err := a.tmux.Sessions(); errors.Is(err, tmux.ErrNoServer) {
+	if !running {
 		fmt.Fprintln(a.out, "Recording starts the next time tmux starts.")
 		return nil
-	}
-	if err := a.choosePickerKey(yes); err != nil {
-		return err
 	}
 	if err := a.ensureWatcher(); err != nil {
 		return err
