@@ -3,6 +3,8 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -127,5 +129,41 @@ func TestSet(t *testing.T) {
 		if _, err := toml.Decode(got, &cfg); err != nil || !cfg.Restore.OnStart {
 			t.Errorf("%s: result doesn't parse as intended: %v", tc.name, err)
 		}
+	}
+}
+
+func TestTemplateLoadsAsTheDefaults(t *testing.T) {
+	cfg := Default()
+	if _, err := toml.Decode(Template, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg, Default()) {
+		t.Errorf("template gives %+v, want the defaults", cfg)
+	}
+}
+
+func TestSettingsReplaceTheTemplateExamples(t *testing.T) {
+	got := Set(Template, "restore", "on_start", "true")
+	got = Set(got, "picker", "key", `"T"`)
+	got, err := SetList(got, "track", []string{"dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{"# on_start = false", `# key = "R"`, `# track = ["*"]`} {
+		if strings.Contains(got, gone) {
+			t.Errorf("example %q left beside its setting:\n%s", gone, got)
+		}
+	}
+	for _, kept := range []string{"# Bring saved sessions back whenever tmux starts.", "# scrollback = 0", "# ignore = []"} {
+		if !strings.Contains(got, kept) {
+			t.Errorf("lost %q:\n%s", kept, got)
+		}
+	}
+	cfg := Default()
+	if _, err := toml.Decode(got, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Restore.OnStart || cfg.Picker.Key != "T" || !reflect.DeepEqual(cfg.Track, []string{"dev"}) {
+		t.Errorf("settings read back as %+v", cfg)
 	}
 }

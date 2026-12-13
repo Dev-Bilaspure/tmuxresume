@@ -95,6 +95,13 @@ func (a *app) init(file string, yes bool) error {
 		fmt.Fprintf(a.out, "Turned on scrollback in %s: the last %d lines of each pane come back.\n", tildify(a.cfgPath), defaultScrollback)
 	}
 
+	if _, err := os.Stat(a.cfgPath); errors.Is(err, fs.ErrNotExist) {
+		if err := a.writeConfig(config.Template); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(a.out, "\nEvery setting is listed in %s.\n", tildify(a.cfgPath))
+
 	if _, err := a.tmux.Sessions(); errors.Is(err, tmux.ErrNoServer) {
 		fmt.Fprintln(a.out, "Recording starts the next time tmux starts.")
 		return nil
@@ -174,11 +181,21 @@ func boundCommand(binding, key string) string {
 }
 
 func (a *app) setConfig(table, key, value string) error {
-	data, err := os.ReadFile(a.cfgPath)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	content, err := a.configText()
+	if err != nil {
 		return err
 	}
-	return a.writeConfig(config.Set(string(data), table, key, value))
+	return a.writeConfig(config.Set(content, table, key, value))
+}
+
+// configText is the config file to edit, or the template when there's none
+// yet, so the first setting written comes with all the others listed.
+func (a *app) configText() (string, error) {
+	data, err := os.ReadFile(a.cfgPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return config.Template, nil
+	}
+	return string(data), err
 }
 
 func initPrompt(file, existing string) string {
