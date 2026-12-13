@@ -204,7 +204,7 @@ func (a *app) configText() (string, error) {
 
 func initPrompt(file, existing string) string {
 	if existing == "" {
-		return fmt.Sprintf("Add this to %s?\n\n  %s\n\n", file, watchLine)
+		return fmt.Sprintf("Add this line to %s?\nIt starts the watcher that records your sessions whenever tmux starts,\nand does nothing on a machine without tmuxresume.\n\n  %s\n\n", file, watchLine)
 	}
 	return fmt.Sprintf("Update the tmuxresume line in %s?\n\n  - %s\n  + %s\n\n", file, existing, watchLine)
 }

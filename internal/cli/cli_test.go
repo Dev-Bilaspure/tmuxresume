@@ -1262,3 +1262,12 @@ func TestDoctorShowsTheConfigFile(t *testing.T) {
 		t.Errorf("doctor with a config:\n%s", out)
 	}
 }
+
+func TestInitSaysWhatTheWatcherLineDoes(t *testing.T) {
+	prompt := initPrompt("~/.tmux.conf", "")
+	for _, want := range []string{"Add this line to ~/.tmux.conf?", "records your sessions whenever tmux starts", "does nothing on a machine without tmuxresume", watchLine} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, prompt)
+		}
+	}
+}
