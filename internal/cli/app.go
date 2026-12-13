@@ -17,7 +17,6 @@ import (
 	"github.com/Dev-Bilaspure/tmuxresume/internal/config"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/picker"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/proc"
-	"github.com/Dev-Bilaspure/tmuxresume/internal/shell"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/snapshot"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
@@ -29,6 +28,7 @@ type app struct {
 	cfg     config.Config
 	cfgPath string
 	self    string
+	version string
 
 	in          io.Reader
 	answers     *bufio.Reader
@@ -100,8 +100,15 @@ func (a *app) ensureWatcher() error {
 	if a.self == "" || a.store.WatcherRunning() {
 		return nil
 	}
-	_, err := a.tmux.Run("run-shell", "-b", shell.Quote(a.self)+" watch")
+	_, err := a.tmux.Run("run-shell", "-b", a.command()+" watch")
 	return err
+}
+
+// watcherVersion is the version of the watcher recording the server, or ""
+// for one too old to say.
+func (a *app) watcherVersion() string {
+	v, _ := a.tmux.Run("show-options", "-gqv", tmux.WatcherOption)
+	return v
 }
 
 func (a *app) warnf(format string, args ...any) {

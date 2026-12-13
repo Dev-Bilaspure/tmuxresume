@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/Dev-Bilaspure/tmuxresume/internal/config"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/scrollback"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
+	"github.com/Dev-Bilaspure/tmuxresume/internal/tmux"
 	"github.com/Dev-Bilaspure/tmuxresume/internal/watch"
 )
 
@@ -56,6 +59,7 @@ func (a *app) watch() error {
 	}
 	defer closeLog()
 	a.out, a.errOut = logWriter{logger}, logWriter{logger}
+	_, _ = a.tmux.Run("set-option", "-g", tmux.WatcherOption, a.version)
 	a.bindPicker(a.cfg.Picker.Key)
 	if a.cfg.Restore.OnStart {
 		a.restoreOnStart()
@@ -63,6 +67,15 @@ func (a *app) watch() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	updated := make(chan string, 1)
+	go func() {
+		if path := replacement(ctx, os.Args[0], a.cfg.Watch.Interval); path != "" {
+			updated <- path
+			cancel()
+		}
+	}()
 
 	recorder := &scrollback.Recorder{Lines: a.cfg.Restore.Scrollback, Gap: scrollbackGap, Tmux: a.tmux, Store: a.store, Logf: logger.Printf}
 	if recorder.Lines == 0 {
@@ -90,7 +103,49 @@ func (a *app) watch() error {
 		Record:  recorder.Record,
 	}
 	logger.Printf("watching tmux socket %s", a.tmux.Label())
-	return w.Run(ctx, a.cfg.Watch.Interval)
+	err = w.Run(ctx, a.cfg.Watch.Interval)
+	select {
+	case path := <-updated:
+		logger.Printf("switching to the updated tmuxresume at %s", path)
+		lock.Release()
+		closeLog()
+		return syscall.Exec(path, os.Args, os.Environ())
+	default:
+		return err
+	}
+}
+
+// replacement waits for the tmuxresume a new watcher would run to become a
+// different file than this one, as an upgrade makes it, and returns its path
+// once that file runs.
+func replacement(ctx context.Context, argv0 string, every time.Duration) string {
+	start, err := os.Stat(binaryFor(argv0))
+	if err != nil {
+		return ""
+	}
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ""
+		case <-ticker.C:
+		}
+		path := binaryFor(argv0)
+		if now, err := os.Stat(path); err == nil && !os.SameFile(start, now) && exec.Command(path, "--version").Run() == nil {
+			return path
+		}
+	}
+}
+
+// binaryFor is the file a watcher started as argv0 would run now. A bare name
+// is looked up on PATH again, so an upgrade installed there counts.
+func binaryFor(argv0 string) string {
+	if strings.ContainsRune(argv0, os.PathSeparator) {
+		return argv0
+	}
+	path, _ := exec.LookPath(argv0)
+	return path
 }
 
 func openLog(path string) (*log.Logger, func(), error) {

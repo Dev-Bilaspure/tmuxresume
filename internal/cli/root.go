@@ -26,6 +26,7 @@ func Execute(version string) int {
 }
 
 func newRoot(a *app, version string) *cobra.Command {
+	a.version = version
 	var socketName, socketPath string
 	root := &cobra.Command{
 		Use:           "tmuxresume",
