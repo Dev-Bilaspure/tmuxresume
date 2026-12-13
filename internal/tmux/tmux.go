@@ -114,6 +114,9 @@ func (c Client) Version() (string, error) {
 // session they were saved from.
 const OriginOption = "@tmuxresume-origin"
 
+// WatcherOption holds the version of tmuxresume recording the server.
+const WatcherOption = "@tmuxresume-watcher"
+
 // ShownOption is set on a restored pane once its saved output is shown.
 const ShownOption = "@tmuxresume-shown"
 

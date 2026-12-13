@@ -114,10 +114,19 @@ func (a *app) init(file string, yes bool) error {
 		fmt.Fprintln(a.out, a.style.done("Recording starts the next time tmux starts."))
 		return nil
 	}
-	if err := a.ensureWatcher(); err != nil {
-		return err
+	switch v := a.watcherVersion(); {
+	case !a.store.WatcherRunning():
+		if err := a.ensureWatcher(); err != nil {
+			return err
+		}
+		fmt.Fprintln(a.out, a.style.done("Recording the running tmux server. See saved sessions with `tmuxresume ls`."))
+	case v == "":
+		fmt.Fprintln(a.out, a.style.warn("An older tmuxresume is recording this tmux server; restart tmux to switch to "+a.version+"."))
+	case v != a.version:
+		fmt.Fprintln(a.out, a.style.done("Recording with "+v+", which switches to "+a.version+" by itself."))
+	default:
+		fmt.Fprintln(a.out, a.style.done("Already recording the running tmux server. See saved sessions with `tmuxresume ls`."))
 	}
-	fmt.Fprintln(a.out, a.style.done("Recording the running tmux server. See saved sessions with `tmuxresume ls`."))
 	if key, bound := a.cfg.Picker.Key, a.binding(a.cfg.Picker.Key); key != "" && a.hasPopups() && (bound == "" || isPicker(bound)) {
 		fmt.Fprintf(a.out, "Inside tmux, prefix + %s opens them.\n", key)
 	}
@@ -302,9 +311,13 @@ func (a *app) doctor() {
 		check(false, "server", err.Error())
 	default:
 		check(true, "server", fmt.Sprintf("running with %d sessions (socket %q)", len(sessions), a.tmux.Label()))
-		switch {
-		case a.store.WatcherRunning():
+		switch v := a.watcherVersion(); {
+		case a.store.WatcherRunning() && v == a.version:
 			check(true, "watcher", "recording")
+		case a.store.WatcherRunning() && v == "":
+			check(false, "watcher", "recording with an older tmuxresume; restart tmux to switch to "+a.version)
+		case a.store.WatcherRunning():
+			check(true, "watcher", "recording with "+v+"; it switches to "+a.version+" by itself")
 		case startsWatcher(string(data)):
 			check(false, "watcher", "not running; tmux may not find tmuxresume on its PATH (try: tmux run 'command -v tmuxresume')")
 		default:
