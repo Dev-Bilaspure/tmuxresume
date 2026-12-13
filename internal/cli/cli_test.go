@@ -1157,7 +1157,7 @@ func TestInitOffersToImportResurrect(t *testing.T) {
 		return out.String()
 	}
 	out := initWith("y\nn\nn\n")
-	if !strings.Contains(out, "Found a tmux-resurrect save from") || !strings.Contains(out, "2 new sessions: dev, ops") || !strings.Contains(out, "Imported dev (3 windows)") {
+	if !strings.Contains(out, "Import the 2 new sessions tmux-resurrect saved?") || !strings.Contains(out, "dev, ops, from its save on") || !strings.Contains(out, "Imported dev (3 windows)") {
 		t.Errorf("first init:\n%s", out)
 	}
 	if out := initWith("n\nn\n"); strings.Contains(out, "tmux-resurrect") {
@@ -1264,7 +1264,7 @@ func TestDoctorShowsTheConfigFile(t *testing.T) {
 }
 
 func TestInitSaysWhatTheWatcherLineDoes(t *testing.T) {
-	prompt := initPrompt("~/.tmux.conf", "")
+	prompt := (&app{}).initPrompt("~/.tmux.conf", "")
 	for _, want := range []string{"Add this line to ~/.tmux.conf?", "records your sessions whenever tmux starts", "does nothing on a machine without tmuxresume", watchLine} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)

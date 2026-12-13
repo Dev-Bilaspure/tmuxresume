@@ -16,6 +16,7 @@ func Execute(version string) int {
 		out:         os.Stdout,
 		errOut:      os.Stderr,
 		interactive: term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())),
+		style:       styleFor(os.Stdout),
 	}
 	if err := newRoot(a, version).Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "tmuxresume:", err)

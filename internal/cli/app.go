@@ -34,6 +34,7 @@ type app struct {
 	answers     *bufio.Reader
 	out, errOut io.Writer
 	interactive bool
+	style       style
 }
 
 func (a *app) setup(socketName, socketPath string) error {
