@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -36,6 +37,29 @@ func TestTable(t *testing.T) {
 	}
 	if got := tab.Args(11); !slices.Equal(got, []string{"sleep"}) {
 		t.Errorf("Args fallback = %v", got)
+	}
+}
+
+func TestArgsOfARetitledProcess(t *testing.T) {
+	spaced := filepath.Join(t.TempDir(), "My Tools", "run")
+	if err := os.MkdirAll(filepath.Dir(spaced), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(spaced, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]struct{ args, want []string }{
+		"npm on macOS":           {[]string{"npm run dev", "", "", ""}, []string{"npm", "run", "dev"}},
+		"npm on Linux":           {[]string{"npm run dev"}, []string{"npm", "run", "dev"}},
+		"ordinary":               {[]string{"node", "server.js"}, []string{"node", "server.js"}},
+		"an argument with space": {[]string{"git commit", "-m"}, []string{"git commit", "-m"}},
+		"a path with spaces":     {[]string{spaced}, []string{spaced}},
+	}
+	for name, c := range cases {
+		tab := NewTable([]Entry{{PID: 1, Name: "node"}}, func(int) ([]string, error) { return c.args, nil })
+		if got := tab.Args(1); !slices.Equal(got, c.want) {
+			t.Errorf("%s: Args = %q, want %q", name, got, c.want)
+		}
 	}
 }
 
