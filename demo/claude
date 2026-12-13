@@ -3,37 +3,56 @@
 # itself the way Claude Code does so tmuxresume can detect and resume it.
 set -uo pipefail
 
+if [[ -z ${DEMO_AS_CLAUDE:-} ]]; then
+	DEMO_AS_CLAUDE=1 exec -a claude bash "$0" "$@"
+fi
+
 config=${CLAUDE_CONFIG_DIR:?}
 id=""
 [[ ${1:-} == --resume ]] && id=${2:-}
-resumed=${id:+yes}
+state=${id:+resumed}
 id=${id:-$(uuidgen | tr '[:upper:]' '[:lower:]')}
-name=$(basename "$PWD")-agent
 
 project=$config/projects/$(pwd | tr / -)
 log=$project/$id.log
 mkdir -p "$config/sessions" "$project"
 touch "$project/$id.jsonl" "$log"
-printf '{"pid":%d,"sessionId":"%s","cwd":"%s","name":"%s"}\n' $$ "$id" "$PWD" "$name" >"$config/sessions/$$.json"
+printf '{"pid":%d,"sessionId":"%s","cwd":"%s","name":"checkout"}\n' $$ "$id" "$PWD" >"$config/sessions/$$.json"
 trap 'rm -f "$config/sessions/$$.json"' EXIT
 
-dim=$'\e[2m' bold=$'\e[1m' cyan=$'\e[36m' reset=$'\e[0m'
-clear
-echo "${dim}claude (demo stand-in) · $name · ${id:0:8}${reset}"
-[[ -n $resumed ]] && echo "${dim}resumed conversation${reset}"
-cat "$log"
+dim=$'\e[2m' bold=$'\e[1m' orange=$'\e[38;5;173m' green=$'\e[32m' red=$'\e[31m' reset=$'\e[0m'
 
 answer() {
 	case $1 in
-	*undo*commit*) printf '%s\n\n%s\n' "${cyan}git reset --soft HEAD~1${reset}" "Moves the branch back one commit and keeps its changes staged." ;;
-	*) echo "(the demo stand-in only knows one answer)" ;;
+	*button*)
+		printf '%s\n%s\n' "${orange}●${reset} Added a Checkout button to CartPage.jsx" \
+			"  and wired it to POST /checkout."
+		;;
+	*empty*)
+		printf '%s\n%s\n%s\n' "${orange}●${reset} total() reads cart.items[0].currency, and" \
+			"  an empty cart has no items[0], so it throws." \
+			"  Use cart.currency instead (src/cart.js:4)."
+		;;
+	*fix*)
+		printf '%s\n%s\n%s\n\n%s\n' "${orange}●${reset} ${bold}Update${reset}(src/cart.js)" \
+			"  ${red}4 - const currency = cart.items[0].currency${reset}" \
+			"  ${green}4 + const currency = cart.currency${reset}" \
+			"  Fixed. An empty cart now checks out at 0."
+		;;
+	*) echo "${orange}●${reset} (the demo stand-in only knows a few answers)" ;;
 	esac
 }
+
+clear
+echo "${orange}✻${reset} ${bold}claude${reset} ${dim}· ~/projects/shop${state:+ · $state} · demo stand-in${reset}"
+cat "$log"
 
 while true; do
 	printf '\n%s❯%s ' "$bold" "$reset"
 	IFS= read -r question || exit 0
+	printf '\n%s✻ Thinking…%s' "$dim" "$reset"
+	sleep 1
 	reply=$(answer "$question")
-	printf '\n%s\n' "$reply"
+	printf '\r\e[K%s\n' "$reply"
 	printf '\n%s❯%s %s\n\n%s\n' "$bold" "$reset" "$question" "$reply" >>"$log"
 done

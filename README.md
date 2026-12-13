@@ -16,7 +16,7 @@ Codex and OpenCode conversations running in them.**
 
 </div>
 
-![tmuxresume demo: a tmux session with a Claude Code pane is killed and brought back](demo/demo.gif)
+![tmuxresume demo: a tmux session with Claude Code, vim and a dev server is killed, then brought back by one command with the Claude conversation intact](demo/demo.gif)
 
 You reboot, open tmux, and it has forgotten everything: the windows you
 arranged, the directories each pane was in, the dev server you were watching,
