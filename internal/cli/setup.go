@@ -322,12 +322,14 @@ func (a *app) doctor() {
 		check(true, "claude", fmt.Sprintf("%d running sessions found in %s", len(running), tildify(dir)))
 	}
 
+	if _, err := os.Stat(a.cfgPath); err == nil {
+		check(true, "config", tildify(a.cfgPath))
+	} else {
+		check(true, "config", "using defaults; `tmuxresume init` writes "+tildify(a.cfgPath)+" with every setting listed")
+	}
 	tracking := "all sessions"
 	if !a.cfg.TracksAll() {
 		tracking = strings.Join(a.cfg.Track, ", ")
-	}
-	if _, err := os.Stat(a.cfgPath); err != nil {
-		tracking += " (no config file, using defaults)"
 	}
 	check(true, "tracking", tracking)
 	switch {
