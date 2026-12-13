@@ -10,9 +10,19 @@ version=$(tr -d '[:space:]' <"$dir/VERSION")
 releases=${TMUXRESUME_DOWNLOAD_URL:-https://github.com/Dev-Bilaspure/tmuxresume/releases/download}
 bin=$dir/bin/tmuxresume
 
+log() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >>"$dir/plugin.log"
+}
+
 say() {
   tmux display-message "tmuxresume: $*"
-  echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >>"$dir/plugin.log"
+  log "$*"
+}
+
+# hint stays up long enough to read, where tmux can hold a message (3.2+).
+hint() {
+  tmux display-message -d 15000 "tmuxresume: $*" 2>/dev/null || tmux display-message "tmuxresume: $*"
+  log "$*"
 }
 
 fetch() {
@@ -81,6 +91,10 @@ if command -v tmuxresume >/dev/null; then
   exec tmuxresume watch
 fi
 if [ "$("$bin" --version 2>/dev/null)" != "tmuxresume version $version" ]; then
+  fresh=$([ -e "$bin" ] || echo yes)
   install || [ -x "$bin" ] || exit 0
+  if [ -n "$fresh" ]; then
+    hint "recording now. For restore on start and pane output, run ${bin/#$HOME/\~} init"
+  fi
 fi
 exec "$bin" watch
