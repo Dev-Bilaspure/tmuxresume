@@ -1,0 +1,8 @@
+1|Your tmux session: Claude, your editor, a dev server
+2|Then tmux dies: a reboot, a crash, a kill-server
+3|Afterwards, one command
+4|Everything is back, the Claude conversation too
+5|Press Enter, and the server is back with the fix
+6|Closed the wrong pane?
+7|Pick it from the popup
+8|Back where it was, conversation intact
