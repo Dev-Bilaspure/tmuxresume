@@ -108,13 +108,17 @@ func (a *app) warnf(format string, args ...any) {
 }
 
 func (a *app) confirm(prompt string) bool {
-	fmt.Fprint(a.out, prompt+" [y/N] ")
+	answer := strings.ToLower(a.ask(prompt + " [y/N] "))
+	return answer == "y" || answer == "yes"
+}
+
+func (a *app) ask(prompt string) string {
+	fmt.Fprint(a.out, prompt)
 	if a.answers == nil {
 		a.answers = bufio.NewReader(a.in)
 	}
 	line, _ := a.answers.ReadString('\n')
-	answer := strings.ToLower(strings.TrimSpace(line))
-	return answer == "y" || answer == "yes"
+	return strings.TrimSpace(line)
 }
 
 func (a *app) choose(p picker.Picker) (int, bool, error) {
