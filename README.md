@@ -139,7 +139,7 @@ session you've already started using is never touched.
 | Anything else: `npm run dev`, `ssh`, … | the command line | typed at the prompt, not run; press Enter |
 
 Every window comes back at its original index and name, every pane in its
-original directory and layout, at the size it had.
+original directory and layout.
 
 Viewers that are started again are `vi`, `vim`, `nvim`, `view`, `nano`, `hx`,
 `less`, `more`, `man`, `tail`, `top`, `htop`, `btop`, `tig` and `lazygit`, unless
@@ -249,7 +249,7 @@ opens `codex resume`, which lists that directory's threads. Flags carried over:
 `--model`, `--profile`, `--sandbox`, `--ask-for-approval`, `--add-dir`,
 `--enable`, `--disable`, `--local-provider`, `--oss`, `--search`,
 `--no-alt-screen` and `--dangerously-bypass-approvals-and-sandbox`. Checked
-against Codex 0.177 with `test/codex/run.sh`.
+against Codex 0.175 with `test/codex/run.sh`.
 
 </details>
 
@@ -269,9 +269,10 @@ lists them. Flags carried over: `--model`, `--agent`, `--auto`, `--pure` and
 
 Off unless you turn it on, in `init` or with `scrollback` under `[restore]`.
 Then each shell and command pane comes back showing what it showed before, the
-last 2000 lines unless you choose another number, above a fresh prompt. Coding agents are left out,
-since they show their own conversation when they resume. So is a full-screen
-program such as vim or less; what comes back is the shell it was started from.
+last 2000 lines unless you choose another number, above a fresh prompt. Coding
+agents are left out, since they show their own conversation when they resume.
+So is a full-screen program such as vim or less; what comes back is the shell
+it was started from.
 
 A pane is read again only after it has printed something, at most every five
 seconds, so a sudden power cut can lose the last few seconds of output. The
