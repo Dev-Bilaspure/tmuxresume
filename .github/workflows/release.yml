@@ -1,32 +1,166 @@
 name: Release
 
+# Run by hand from the Actions tab. It works out the next version, runs the
+# release checks, waits for approval, then tags, publishes and verifies.
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Kind of release (patch for fixes only, minor for anything new)
+        type: choice
+        options: [patch, minor, major]
+        required: true
+      dry_run:
+        description: Check and build everything, but publish nothing
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release
 
 jobs:
-  release:
+  prepare:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Check VERSION names this release
+      - name: Release only from main
+        if: github.ref != 'refs/heads/main'
         run: |
-          if [ "v$(cat VERSION)" != "$GITHUB_REF_NAME" ]; then
-            echo "VERSION says v$(cat VERSION) but the tag is $GITHUB_REF_NAME; the TPM plugin downloads the release VERSION names" >&2
+          echo "::error::Releases are made from main, not $GITHUB_REF_NAME."
+          exit 1
+      - name: Check CI passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh run list --workflow ci.yml --commit "$GITHUB_SHA" --event push --json status,conclusion \
+            --jq '.[] | select(.status == "completed") | .conclusion' | grep -qx success; then
+            echo "::error::CI hasn't passed on $GITHUB_SHA yet."
             exit 1
           fi
+      - name: Work out the version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          next=$(scripts/next-version.sh "$(cat VERSION)" "$BUMP")
+          if git ls-remote --exit-code --tags origin "refs/tags/v$next" >/dev/null; then
+            echo "::error::v$next is already released."
+            exit 1
+          fi
+          echo "version=$next" >>"$GITHUB_OUTPUT"
+      - name: List what's shipping
+        env:
+          BUMP: ${{ inputs.bump }}
+          NEXT: ${{ steps.version.outputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          last=v$(cat VERSION)
+          {
+            echo "## v$NEXT ($BUMP release)"
+            [ "$DRY_RUN" = true ] && echo "Dry run: nothing will be published."
+            echo
+            echo "Changes since $last:"
+            echo
+            git log --first-parent --format='- %s' "$last..HEAD"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  checks:
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [completion, claude, codex, opencode]
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - uses: goreleaser/goreleaser-action@v6
+      - run: test/${{ matrix.check }}/run.sh
+
+  approve:
+    needs: [prepare, checks]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - run: echo "Approved v${{ needs.prepare.outputs.version }}."
+
+  tag:
+    needs: [prepare, approve]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
         with:
-          version: "~> v2.20"
-          args: release --clean
+          ref: main
+      - name: Commit the version and tag it
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          CHECKED: ${{ github.sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$CHECKED" ]; then
+            echo "::error::main has moved since it was checked; run the release again."
+            exit 1
+          fi
+          echo "$VERSION" >VERSION
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "Release v$VERSION"
+          git tag "v$VERSION"
+          git push --atomic origin HEAD:main "v$VERSION"
+
+  publish:
+    needs: [prepare, tag]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: v${{ needs.prepare.outputs.version }}
+    secrets: inherit
+
+  verify:
+    needs: [prepare, publish]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASES: https://github.com/${{ github.repository }}/releases/download
+    steps:
+      - name: Download and check the release
+        run: |
+          name=tmuxresume_${VERSION}_linux_amd64.tar.gz
+          curl -fsSLO "$RELEASES/v$VERSION/$name"
+          curl -fsSLO "$RELEASES/v$VERSION/checksums.txt"
+          grep " $name\$" checksums.txt | sha256sum -c -
+          tar -xzf "$name" tmuxresume
+          ./tmuxresume --version | grep -qx "tmuxresume version $VERSION"
+      - name: Check the Homebrew cask
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/${{ github.repository_owner }}/homebrew-tap/main/Casks/tmuxresume.rb" |
+            grep -q "version \"$VERSION\""
+      - name: Install through the TPM plugin
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq tmux >/dev/null
+          git clone -q "https://github.com/${{ github.repository }}" "$HOME/.tmux/plugins/tmuxresume"
+          printf 'run-shell %s/.tmux/plugins/tmuxresume/tmuxresume.tmux\n' "$HOME" >"$HOME/.tmux.conf"
+          PATH=/usr/bin:/bin tmux new-session -d
+          for _ in $(seq 30); do
+            grep -q "installed v$VERSION" "$HOME/.tmux/plugins/tmuxresume/plugin.log" 2>/dev/null && break
+            sleep 1
+          done
+          cat "$HOME/.tmux/plugins/tmuxresume/plugin.log"
+          grep -q "installed v$VERSION" "$HOME/.tmux/plugins/tmuxresume/plugin.log"
+          tmux kill-server
+      - name: Link the release
+        run: echo "Released https://github.com/${{ github.repository }}/releases/tag/v$VERSION" >>"$GITHUB_STEP_SUMMARY"
