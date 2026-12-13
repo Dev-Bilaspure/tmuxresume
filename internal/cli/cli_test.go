@@ -1057,3 +1057,68 @@ func TestInitLeavesAPluginSetupAlone(t *testing.T) {
 		t.Errorf("init edited a tmux.conf that loads the plugin:\n%s", data)
 	}
 }
+
+func TestInitOffersAnotherPickerKey(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	t.Setenv("TMUX", "")
+	sock := fmt.Sprintf("tmuxresume-initkey-%d", os.Getpid())
+	tmux := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("tmux", append([]string{"-L", sock, "-f", "/dev/null"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("tmux %v: %v: %s", args, err, out)
+		}
+	}
+	tmux("new-session", "-d")
+	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
+	if err := exec.Command("tmux", "-L", sock, "list-commands", "display-popup").Run(); err != nil {
+		t.Skip("tmux has no popups")
+	}
+	tmux("bind-key", "-T", "prefix", "R", "display-message", "reloaded")
+	tmux("bind-key", "-T", "prefix", "G", "display-message", "mine")
+
+	for _, tc := range []struct {
+		name, input string
+		args        []string
+		key, said   string
+	}{
+		{"suggested", "n\nn\n\n", nil, `key = "T"`, "Inside tmux, prefix + T opens them"},
+		{"taken too", "n\nn\nG\n", nil, "", "prefix + G is taken too (display-message mine)"},
+		{"unattended", "", []string{"--yes"}, "", "Choose a key for the picker under [picker]"},
+	} {
+		state := t.TempDir()
+		t.Setenv("TMUXRESUME_HOME", state)
+		t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+		conf := filepath.Join(state, "tmux.conf")
+		if err := os.WriteFile(conf, []byte(watchLine+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		root := newRoot(&app{in: strings.NewReader(tc.input), out: &out, errOut: &out}, "test")
+		root.SetArgs(append([]string{"-L", sock, "init", "--file", conf}, tc.args...))
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%s: %v\n%s", tc.name, err, out.String())
+		}
+		said := out.String()
+		if !strings.Contains(said, "prefix + R is already bound in tmux (display-message reloaded)") || !strings.Contains(said, tc.said) {
+			t.Errorf("%s: init said:\n%s", tc.name, said)
+		}
+		data, _ := os.ReadFile(filepath.Join(state, "config.toml"))
+		if got := strings.Contains(string(data), "key ="); got != (tc.key != "") || !strings.Contains(string(data), tc.key) {
+			t.Errorf("%s: config is:\n%s", tc.name, data)
+		}
+	}
+}
+
+func TestBoundCommand(t *testing.T) {
+	for binding, want := range map[string]string{
+		"bind-key    -T prefix R source-file ~/.tmux.conf":     "source-file ~/.tmux.conf",
+		"bind-key -r -T prefix R resize-pane -R 5":             "resize-pane -R 5",
+		"bind-key    -T prefix R display-message \"hi there\"": "display-message \"hi there\"",
+	} {
+		if got := boundCommand(binding, "R"); got != want {
+			t.Errorf("boundCommand(%q) = %q, want %q", binding, got, want)
+		}
+	}
+}

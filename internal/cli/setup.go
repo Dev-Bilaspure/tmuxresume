@@ -83,6 +83,9 @@ func (a *app) init(file string, yes bool) error {
 		fmt.Fprintln(a.out, "Recording starts the next time tmux starts.")
 		return nil
 	}
+	if err := a.choosePickerKey(yes); err != nil {
+		return err
+	}
 	if err := a.ensureWatcher(); err != nil {
 		return err
 	}
@@ -91,6 +94,67 @@ func (a *app) init(file string, yes bool) error {
 		fmt.Fprintf(a.out, "Inside tmux, prefix + %s opens them.\n", key)
 	}
 	return nil
+}
+
+var spareKeys = []string{"T", "B", "G", "V", "Z", "O"}
+
+// choosePickerKey offers another key for the picker when the configured one
+// is bound to something else in tmux.
+func (a *app) choosePickerKey(yes bool) error {
+	key := a.cfg.Picker.Key
+	if key == "" {
+		return nil
+	}
+	if !a.hasPopups() {
+		fmt.Fprintln(a.out, "\nThis tmux has no popups (they need tmux 3.2), so open the picker by running `tmuxresume` in a terminal.")
+		return nil
+	}
+	bound := a.binding(key)
+	if bound == "" || isPicker(bound) {
+		return nil
+	}
+	taken := fmt.Sprintf("\nprefix + %s is already bound in tmux (%s).", key, boundCommand(bound, key))
+	if yes {
+		fmt.Fprintf(a.out, "%s Choose a key for the picker under [picker] in %s.\n", taken, tildify(a.cfgPath))
+		return nil
+	}
+	spare := ""
+	for _, k := range spareKeys {
+		if a.binding(k) == "" {
+			spare = k
+			break
+		}
+	}
+	prompt := taken + "\nWhich key should open the session picker? "
+	if spare != "" {
+		prompt += "[" + spare + "] "
+	}
+	choice := cmp.Or(a.ask(prompt), spare)
+	switch bound := a.binding(choice); {
+	case choice == "":
+		fmt.Fprintf(a.out, "Left the picker without a key; choose one under [picker] in %s.\n", tildify(a.cfgPath))
+		return nil
+	case bound != "" && !isPicker(bound):
+		fmt.Fprintf(a.out, "prefix + %s is taken too (%s); choose a key under [picker] in %s.\n", choice, boundCommand(bound, choice), tildify(a.cfgPath))
+		return nil
+	}
+	if err := a.setConfig("picker", "key", strconv.Quote(choice)); err != nil {
+		return err
+	}
+	a.cfg.Picker.Key = choice
+	fmt.Fprintf(a.out, "The picker opens with prefix + %s.\n", choice)
+	return nil
+}
+
+// boundCommand is what a `list-keys` line runs, without the binding itself.
+func boundCommand(binding, key string) string {
+	f := strings.Fields(binding)
+	for i := 0; i+2 < len(f); i++ {
+		if f[i] == "prefix" && f[i+1] == key {
+			return strings.Join(f[i+2:], " ")
+		}
+	}
+	return strings.TrimSpace(binding)
 }
 
 func (a *app) setConfig(table, key, value string) error {
