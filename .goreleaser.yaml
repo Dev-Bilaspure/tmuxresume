@@ -55,6 +55,8 @@ homebrew_casks:
     license: MIT
     dependencies:
       - formula: tmux
+    caveats: |
+      Run `tmuxresume init` to start recording your tmux sessions.
     completions:
       bash: completions/tmuxresume.bash
       zsh: completions/_tmuxresume
