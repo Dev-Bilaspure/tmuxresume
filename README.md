@@ -16,7 +16,7 @@ Codex and OpenCode conversations running in them.**
 
 </div>
 
-![tmuxresume demo: a tmux session with a Claude Code pane is killed and brought back](demo/demo.gif)
+![tmuxresume demo: a tmux session with Claude Code, Neovim and a dev server is killed, then brought back by one command with the Claude conversation intact and the dev server ready to start](demo/demo.gif)
 
 You reboot, open tmux, and it has forgotten everything: the windows you
 arranged, the directories each pane was in, the dev server you were watching,
@@ -34,6 +34,8 @@ $ tmuxresume resume web
 ```
 
 ## What you get
+
+The demo shows the core of it. Here's everything it does:
 
 - **Nothing to remember.** A small watcher inside tmux saves each session within
   seconds of any change. No save key, no timer.
@@ -200,6 +202,8 @@ window at its old index with its layout, a pane beside its old neighbour. Its
 directory comes back, an agent reopens on its conversation, and a command is
 handled as it is on resume. Only what was closed since the session started is
 listed, so a session rebuilt after a reboot starts with a clean list.
+
+![Reopening a closed Claude Code pane from the tmuxresume picker, with its conversation intact](demo/reopen.gif)
 
 ### Shell completion
 
