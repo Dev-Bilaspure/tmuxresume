@@ -1281,3 +1281,31 @@ func TestConfirmSpacesTheChoices(t *testing.T) {
 		t.Errorf("printed %q, want %q", out.String(), want)
 	}
 }
+
+func TestInitPointsOlderConfigsAtTheReadme(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "config.toml")
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", socketDir(t))
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", cfgPath)
+	conf := filepath.Join(state, "tmux.conf")
+	if err := os.WriteFile(conf, []byte(watchLine+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, []byte("[picker]\nkey = \"T\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	root := newRoot(&app{in: strings.NewReader(""), out: &out, errOut: &out}, "test")
+	root.SetArgs([]string{"init", "--yes", "--file", conf})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if said := out.String(); !strings.Contains(said, "Your settings are in "+cfgPath+"; every setting is described at") || strings.Contains(said, "Every setting is listed") {
+		t.Errorf("init said:\n%s", said)
+	}
+	if data, _ := os.ReadFile(cfgPath); string(data) != "[picker]\nkey = \"T\"\n" {
+		t.Errorf("init changed an existing config:\n%s", data)
+	}
+}

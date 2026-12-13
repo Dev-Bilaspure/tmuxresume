@@ -108,7 +108,7 @@ func (a *app) init(file string, yes bool) error {
 			return err
 		}
 	}
-	fmt.Fprintln(a.out, "\n"+a.style.dim("Every setting is listed in "+tildify(a.cfgPath)+"."))
+	fmt.Fprintln(a.out, "\n"+a.style.dim(a.settingsNote()))
 
 	if !running {
 		fmt.Fprintln(a.out, a.style.done("Recording starts the next time tmux starts."))
@@ -200,6 +200,16 @@ func (a *app) setConfig(table, key, value string) error {
 		return err
 	}
 	return a.writeConfig(config.Set(content, table, key, value))
+}
+
+// settingsNote says where the settings are. Only a file written from the
+// template lists them all; an older one points at the README instead.
+func (a *app) settingsNote() string {
+	header, _, _ := strings.Cut(config.Template, "\n")
+	if data, err := os.ReadFile(a.cfgPath); err == nil && !strings.Contains(string(data), header) {
+		return "Your settings are in " + tildify(a.cfgPath) + "; every setting is described at github.com/Dev-Bilaspure/tmuxresume#configuration."
+	}
+	return "Every setting is listed in " + tildify(a.cfgPath) + "."
 }
 
 // configText is the config file to edit, or the template when there's none
