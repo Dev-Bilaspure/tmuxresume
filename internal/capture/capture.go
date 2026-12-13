@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -96,6 +97,9 @@ func sortSnapshot(s *snapshot.Snapshot) {
 }
 
 func (c Capturer) program(p tmux.Pane) (snapshot.Program, string) {
+	if c.starting(p) {
+		return snapshot.Program{Kind: snapshot.Shell}, ""
+	}
 	var procs []agent.Process
 	for _, pid := range append([]int{p.PID}, c.Procs.Descendants(p.PID)...) {
 		procs = append(procs, agent.Process{PID: pid, Args: c.Procs.Args(pid)})
@@ -246,6 +250,17 @@ func sameProgram(name, command string) bool {
 func (c Capturer) interactiveShell(pid int) bool {
 	args := c.Procs.Args(pid)
 	return (shell.IsShell(c.Procs.Name(pid)) || loginShell(args)) && !shell.RunsScript(args)
+}
+
+// starting reports whether a pane's process is still the copy of the tmux
+// server that is about to become its shell or command.
+func (c Capturer) starting(p tmux.Pane) bool {
+	_, pid, ok := strings.Cut(p.Server, "-")
+	server, err := strconv.Atoi(pid)
+	if !ok || err != nil || server == p.PID || len(c.Procs.Children(p.PID)) > 0 {
+		return false
+	}
+	return slices.Equal(c.Procs.Args(p.PID), c.Procs.Args(server))
 }
 
 // loginShell spots a shell started as a login shell, whose first argument

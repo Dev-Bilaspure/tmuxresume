@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -1307,5 +1308,41 @@ func TestInitPointsOlderConfigsAtTheReadme(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(cfgPath); string(data) != "[picker]\nkey = \"T\"\n" {
 		t.Errorf("init changed an existing config:\n%s", data)
+	}
+}
+
+func TestIdleWaitsForAPaneToStart(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUXRESUME_HOME", t.TempDir())
+	t.Setenv("SHELL", "/bin/sh")
+	sock := fmt.Sprintf("tmuxresume-idle-%d", os.Getpid())
+	tmux := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("tmux", append([]string{"-L", sock, "-f", "/dev/null"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("tmux %v: %v: %s", args, err, out)
+		}
+	}
+	tmux("new-session", "-d", "-s", "slow", "sleep 0.3; exec sh")
+	tmux("new-session", "-d", "-s", "busy", "sleep 30")
+	tmux("new-session", "-d", "-s", "split")
+	tmux("split-window", "-t", "=split:")
+	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
+
+	a := &app{out: io.Discard, errOut: io.Discard}
+	if err := a.setup(sock, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !a.idle("slow") {
+		t.Error("a pane still on its way to a shell wasn't given time to get there")
+	}
+	if a.idle("busy") {
+		t.Error("a pane running a command counted as idle")
+	}
+	start := time.Now()
+	if a.idle("split") || time.Since(start) > settle/2 {
+		t.Errorf("two panes took %v to rule out", time.Since(start))
 	}
 }

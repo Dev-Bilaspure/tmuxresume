@@ -11,6 +11,8 @@ import (
 const (
 	freshServer = time.Minute
 	agentPace   = time.Second
+	// settle is how long a session's only pane gets to become a shell.
+	settle = time.Second
 )
 
 // restoreOnStart brings saved sessions back when tmux has just started, once
@@ -81,18 +83,33 @@ func (a *app) placeholder() string {
 }
 
 // idle reports whether a session is still a single shell at its prompt, so
-// nothing is lost by closing it.
+// nothing is lost by closing it. A lone pane tmux has only just started gets
+// a moment to become its shell.
 func (a *app) idle(session string) bool {
+	deadline := time.Now().Add(settle)
+	for {
+		idle, settled := a.loneShell(session)
+		if idle || settled || time.Now().After(deadline) {
+			return idle
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// loneShell reports whether session is a single pane running a shell, and
+// whether that answer is final rather than a lone pane still starting.
+func (a *app) loneShell(session string) (idle, settled bool) {
 	captured, err := a.capture()
 	if err != nil {
-		return false
+		return false, true
 	}
 	for _, c := range captured {
 		if s := c.Snapshot; s.Session == session {
-			return len(s.Panes()) == 1 && s.Count(snapshot.Shell) == 1
+			idle = len(s.Panes()) == 1 && s.Count(snapshot.Shell) == 1
+			return idle, idle || len(s.Panes()) != 1
 		}
 	}
-	return false
+	return false, true
 }
 
 // handOver moves every client on session from to session to, then closes
