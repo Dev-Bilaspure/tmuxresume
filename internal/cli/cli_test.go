@@ -316,6 +316,11 @@ func TestRestoreOnStart(t *testing.T) {
 	tmux("new-session", "-d", "-s", "proj", "-n", "code", "-c", work)
 	tmux("new-window", "-t", "=proj:", "-n", "logs", "-c", work)
 	tmux("new-session", "-d", "-s", "notes", "-c", work)
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if cmds := strings.Fields(tmux("list-panes", "-a", "-F", "#{pane_current_command}")); !slices.ContainsFunc(cmds, func(c string) bool { return c != "sh" }) {
+			break
+		}
+	}
 	var out bytes.Buffer
 	saver := &app{in: strings.NewReader(""), out: &out, errOut: &out}
 	if err := saver.setup(sock, ""); err != nil {
