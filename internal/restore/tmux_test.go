@@ -267,7 +267,7 @@ func TestRestoreShowsSavedOutputInTmux(t *testing.T) {
 		{ID: "%1", Cwd: work, Program: snapshot.Program{Kind: snapshot.Command, Command: []string{"make", "watch"}}},
 		{ID: "%2", Cwd: work, Program: snapshot.Program{Kind: snapshot.Shell}},
 	}}}}
-	start := func(p snapshot.Pane) []string {
+	start := func(p snapshot.Pane, _ bool) []string {
 		if p.ID != "%1" {
 			return nil
 		}

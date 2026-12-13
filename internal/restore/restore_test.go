@@ -227,7 +227,7 @@ func TestRestoreShowsSavedOutputFirst(t *testing.T) {
 	s := schema()
 	s.Windows[0].Panes[1].ID = "%7"
 	s.Windows[1].Panes[0].ID = "%8"
-	start := func(p snapshot.Pane) []string {
+	start := func(p snapshot.Pane, _ bool) []string {
 		if p.ID == "" {
 			return nil
 		}
@@ -243,6 +243,30 @@ func TestRestoreShowsSavedOutputFirst(t *testing.T) {
 	)
 	if r.checks != 4 {
 		t.Errorf("checked the prompt %d times; want to wait for the output to be shown and the prompt drawn", r.checks)
+	}
+}
+
+func TestRestoreStartsPanesAtTheirFinalSize(t *testing.T) {
+	var waits []bool
+	start := func(_ snapshot.Pane, wait bool) []string {
+		waits = append(waits, wait)
+		return nil
+	}
+	r := &fakeRunner{base: "0"}
+	if err := Restore(r, schema(), Options{Agents: claude(t, true), DirExists: exists, Start: start}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(waits, []bool{true, true, false}) {
+		t.Errorf("waits = %v; want the panes of the split window to wait", waits)
+	}
+	layout := slices.Index(r.calls, "select-layout -t %0 'b25d,200x50,0,0{100x50,0,0,0,99x50,101,0,1}'")
+	for _, pane := range []string{"%0", "%1"} {
+		if ready := slices.Index(r.calls, "set-option -p -t "+pane+" @tmuxresume-ready 1"); ready < layout {
+			t.Errorf("%s marked ready at call %d, before the layout at %d", pane, ready, layout)
+		}
+	}
+	if slices.Contains(r.calls, "set-option -p -t %2 @tmuxresume-ready 1") {
+		t.Error("marked the pane of a single-pane window ready; it never waits")
 	}
 }
 
@@ -341,7 +365,7 @@ func TestReopenPane(t *testing.T) {
 	if pane != "%9" {
 		t.Errorf("pane = %s", pane)
 	}
-	r.has(t, "split-window -d -t %1 -c /b -P -F '#{pane_id}'", "select-layout -t %9 lay", "send-keys -t %9 -l htop", "send-keys -t %9 Enter")
+	r.has(t, "split-window -d -t %1 -c /b -P -F '#{pane_id}'", "select-layout -t %9 lay", "set-option -p -t %9 @tmuxresume-ready 1", "send-keys -t %9 -l htop", "send-keys -t %9 Enter")
 
 	r = &fakeRunner{panes: 9, replies: map[string][]string{"list-panes": {"%3\n%4", "%9\n%3\n%4"}}}
 	if _, err := ReopenPane(r, w, 0, Options{DirExists: exists}); err != nil {
@@ -405,7 +429,7 @@ func TestRestoreQuotesForTheShell(t *testing.T) {
 }
 
 func TestDryRunDoesNotWaitForPrompts(t *testing.T) {
-	start := func(snapshot.Pane) []string { return []string{"/bin/tmuxresume", "start-pane", "/state/x"} }
+	start := func(snapshot.Pane, bool) []string { return []string{"/bin/tmuxresume", "start-pane", "/state/x"} }
 	began := time.Now()
 	var out strings.Builder
 	if err := Restore(&DryRun{Out: &out}, schema(), Options{Agents: claude(t, true), DirExists: exists, Start: start}); err != nil {
