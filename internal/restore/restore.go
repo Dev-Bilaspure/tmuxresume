@@ -34,8 +34,10 @@ type Options struct {
 	// at once.
 	Pace time.Duration
 	// Start returns the command to start a pane with instead of the default
-	// shell, or nil. It is used to show a pane's saved output first.
-	Start func(p snapshot.Pane) []string
+	// shell, or nil. It is used to show a pane's saved output first. A pane
+	// that will be resized as its window is laid out is told to wait, and
+	// tmux.ReadyOption is set on it once it has its final size.
+	Start func(p snapshot.Pane, wait bool) []string
 }
 
 func (o *Options) fill() {
@@ -61,7 +63,7 @@ func (o *Options) fill() {
 		o.PromptWait = 3 * time.Second
 	}
 	if o.Start == nil {
-		o.Start = func(snapshot.Pane) []string { return nil }
+		o.Start = func(snapshot.Pane, bool) []string { return nil }
 	}
 }
 
@@ -168,7 +170,7 @@ func ReopenPane(r Runner, w snapshot.Window, i int, o Options) (string, error) {
 	if before {
 		args = append(args, "-b")
 	}
-	start := o.Start(w.Panes[i])
+	start := o.Start(w.Panes[i], true)
 	args = append(args, "-t", target, "-c", b.dir(w.Panes[i].Cwd), "-P", "-F", "#{pane_id}")
 	pane, err := r.Run(append(args, start...)...)
 	if err != nil {
@@ -183,6 +185,9 @@ func ReopenPane(r Runner, w snapshot.Window, i int, o Options) (string, error) {
 		if _, err := r.Run("select-layout", "-t", pane, w.Layout); err != nil {
 			o.Warnf("window %s: kept the new split: %v", w.Name, err)
 		}
+	}
+	if err := b.ready([]string{pane}); err != nil {
+		return pane, err
 	}
 	return pane, b.launch(launch{pane, w.Panes[i].Program, start != nil})
 }
@@ -217,7 +222,7 @@ func neighbour(panes []snapshot.Pane, i int, open []string) (string, bool) {
 func (b *builder) build(w snapshot.Window, first bool) ([]launch, string, error) {
 	starts := make([][]string, len(w.Panes))
 	for j, p := range w.Panes {
-		starts[j] = b.o.Start(p)
+		starts[j] = b.o.Start(p, len(w.Panes) > 1)
 	}
 	panes, err := b.window(w, first, starts)
 	var launches []launch
@@ -299,7 +304,7 @@ func (b *builder) window(w snapshot.Window, first bool, starts [][]string) ([]st
 	}
 
 	for j, p := range w.Panes[1:] {
-		args := []string{"split-window", "-d", "-t", pane, "-c", b.dir(p.Cwd), "-P", "-F", "#{pane_id}"}
+		args := []string{"split-window", "-d", "-t", panes[len(panes)-1], "-c", b.dir(p.Cwd), "-P", "-F", "#{pane_id}"}
 		id, err := b.r.Run(append(args, starts[j+1]...)...)
 		if err != nil {
 			return panes, err
@@ -314,7 +319,19 @@ func (b *builder) window(w snapshot.Window, first bool, starts [][]string) ([]st
 			b.o.Warnf("window %d (%s): kept a tiled layout: %v", w.Index, w.Name, err)
 		}
 	}
+	if len(panes) > 1 {
+		return panes, b.ready(panes)
+	}
 	return panes, nil
+}
+
+func (b *builder) ready(panes []string) error {
+	for _, p := range panes {
+		if _, err := b.r.Run("set-option", "-p", "-t", p, tmux.ReadyOption, "1"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (b *builder) dir(path string) string {

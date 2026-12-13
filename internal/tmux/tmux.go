@@ -117,6 +117,10 @@ const OriginOption = "@tmuxresume-origin"
 // ShownOption is set on a restored pane once its saved output is shown.
 const ShownOption = "@tmuxresume-shown"
 
+// ReadyOption is set on a restored pane once its window has its final layout,
+// so the pane can wait for its final size before drawing anything.
+const ReadyOption = "@tmuxresume-ready"
+
 // A session's origin identifies it across tmux restarts: when, and as which
 // id, the session it was first saved from was created.
 var originFormat = "#{" + OriginOption + "}" + Sep + "#{session_created}#{session_id}"

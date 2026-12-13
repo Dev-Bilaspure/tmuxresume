@@ -83,7 +83,7 @@ func snapshotOf(t *testing.T, c tmux.Client, name string, agents []agent.Agent) 
 
 func TestRoundTrip(t *testing.T) {
 	c := startServer(t)
-	a, b := dir(t), dir(t)
+	a, b, d := dir(t), dir(t), dir(t)
 	logs := filepath.Join(dir(t), "café logs")
 	if err := os.Mkdir(logs, 0o755); err != nil {
 		t.Fatal(err)
@@ -99,6 +99,7 @@ func TestRoundTrip(t *testing.T) {
 
 	run("new-session", "-d", "-s", "src", "-x", "160", "-y", "40", "-n", "code", "-c", a)
 	run("split-window", "-h", "-t", "=src:0", "-c", b)
+	run("split-window", "-v", "-t", "=src:0.1", "-c", d)
 	run("new-window", "-t", "=src:3", "-n", "lögs", "-c", logs, "sleep 300")
 	self, err := os.Executable()
 	if err != nil {
@@ -266,7 +267,7 @@ func TestRestoreShowsSavedOutputInTmux(t *testing.T) {
 		{ID: "%1", Cwd: work, Program: snapshot.Program{Kind: snapshot.Command, Command: []string{"make", "watch"}}},
 		{ID: "%2", Cwd: work, Program: snapshot.Program{Kind: snapshot.Shell}},
 	}}}}
-	start := func(p snapshot.Pane) []string {
+	start := func(p snapshot.Pane, _ bool) []string {
 		if p.ID != "%1" {
 			return nil
 		}
