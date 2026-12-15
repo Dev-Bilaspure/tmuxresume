@@ -2,7 +2,9 @@ package tmux
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -90,5 +92,72 @@ func TestRunRecognisesAServerThatIsGone(t *testing.T) {
 		if !errors.Is(err, ErrNoServer) || errors.Is(err, ErrServerExiting) != exiting {
 			t.Errorf("%q: got %v", msg, err)
 		}
+	}
+}
+
+func TestEscapesDollars(t *testing.T) {
+	for version, want := range map[string]bool{
+		"tmux 3.4":  true,
+		"tmux 3.3a": false,
+		"tmux 3.5a": false,
+		"tmux 3.8":  false,
+		"":          false,
+	} {
+		if got := escapesDollars(version); got != want {
+			t.Errorf("escapesDollars(%q) = %v, want %v", version, got, want)
+		}
+	}
+}
+
+func TestUnescapeDollars(t *testing.T) {
+	for printed, want := range map[string]string{
+		`x\$y`:            `x$y`,
+		`m\\$n`:           `m\$n`,
+		`p\q`:             `p\q`,
+		`/tmp/d\$ir`:      `/tmp/d$ir`,
+		`exec \$SHELL -l`: `exec $SHELL -l`,
+	} {
+		if got := unescapeDollars(printed); got != want {
+			t.Errorf("unescapeDollars(%q) = %q, want %q", printed, got, want)
+		}
+	}
+}
+
+func TestFormatsKeepDollarsInTmux(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	dir := filepath.Join(t.TempDir(), "a$b")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	c := Client{Name: fmt.Sprintf("tmuxresume-dollar-%d", os.Getpid())}
+	cmd := exec.Command("tmux", c.Args("-f", "/dev/null", "new-session", "-d", "-s", "s", "-c", dir)...)
+	cmd.Env = append(os.Environ(), "SHELL=/bin/sh")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("start tmux: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _, _ = c.Run("kill-server") })
+	if _, err := c.Run("set-option", "-g", "default-command", `exec $SHELL \$HOME`); err != nil {
+		t.Fatal(err)
+	}
+
+	for format, want := range map[string]string{
+		"#{default-command}":   `exec $SHELL \$HOME`,
+		"#{pane_current_path}": dir,
+	} {
+		got, err := c.Run("display-message", "-p", "-t", "=s:", format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s = %q, want %q", format, got, want)
+		}
+	}
+	if got, _ := c.Run("show-options", "-gqv", "default-command"); got != `exec $SHELL \$HOME` {
+		t.Errorf("show-options default-command = %q", got)
 	}
 }

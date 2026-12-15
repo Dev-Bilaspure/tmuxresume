@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -102,7 +103,43 @@ func (c Client) run(ctx context.Context, args ...string) (string, error) {
 		}
 		return "", fmt.Errorf("tmux %s: %s", args[0], msg)
 	}
-	return strings.TrimRight(string(out), "\n"), nil
+	text := strings.TrimRight(string(out), "\n")
+	if formats(args[0]) && c.escapesDollars() {
+		text = unescapeDollars(text)
+	}
+	return text, nil
+}
+
+// formats reports whether a command prints formats or option values, which
+// tmux 3.4 escapes, rather than pane contents, which it doesn't.
+func formats(command string) bool {
+	switch command {
+	case "display-message", "list-panes", "list-windows", "list-sessions", "list-clients", "show-options":
+		return true
+	}
+	return false
+}
+
+var dollarEscapes sync.Map
+
+// escapesDollars reports whether this tmux puts a backslash before every $ in
+// formats and option values, as tmux 3.4 does.
+func (c Client) escapesDollars() bool {
+	if known, ok := dollarEscapes.Load(c.Path()); ok {
+		return known.(bool)
+	}
+	version, _ := c.Version()
+	escapes := escapesDollars(version)
+	dollarEscapes.Store(c.Path(), escapes)
+	return escapes
+}
+
+func escapesDollars(version string) bool {
+	return strings.HasPrefix(version, "tmux 3.4")
+}
+
+func unescapeDollars(s string) string {
+	return strings.ReplaceAll(s, `\$`, "$")
 }
 
 func (c Client) Version() (string, error) {
