@@ -359,6 +359,23 @@ session for the saved one.
 Snapshots are JSON files, readable only by you, in `$XDG_STATE_HOME/tmuxresume`
 (by default `~/.local/state/tmuxresume`), one directory per tmux socket.
 
+## How it's tested
+
+Every push runs the whole test suite with Go's race detector on Ubuntu 22.04
+(tmux 3.2), the latest Ubuntu and the latest macOS, and in Docker against tmux
+3.0, 3.1, 3.3 and 3.4 with `test/tmux/run.sh`. About 60 of the tests start a
+real tmux server, build sessions in it, tear everything down and restore it.
+
+Before each release, the real Claude Code, Codex and OpenCode CLIs run in Docker
+against a fake model, to check every pane comes back on its conversation; shell
+completion is checked on Debian, Ubuntu, Fedora, Alpine and Homebrew; and the
+maintainer runs through the whole flow by hand on macOS and Linux, first
+upgrading an existing install and then from a fresh one, from `tmuxresume init`
+through every feature. After a release, the published binary, the Homebrew
+cask and a fresh TPM install are checked too. FreeBSD builds are released but
+not tested in CI. [How it's tested](https://tmuxresume.vercel.app/docs/testing)
+has the details and how to run each check yourself.
+
 ## Compared to tmux-resurrect and tmux-continuum
 
 [tmux-resurrect](https://github.com/tmux-plugins/tmux-resurrect) saves and
