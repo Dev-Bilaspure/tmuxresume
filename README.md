@@ -230,7 +230,8 @@ Each coding agent is resumed on the conversation it had open, by id rather than
 by name, since names change and two conversations can share one. A pane whose
 agent hadn't started a conversation yet comes back as a fresh one. If a
 conversation has since been deleted, or tmuxresume can't tell which one a pane
-had, the pane opens the agent's own list of conversations instead of guessing.
+had, the pane opens the agent's own list of conversations, or for OpenCode a
+fresh session, instead of guessing.
 
 <details>
 <summary>Claude Code</summary>
@@ -397,9 +398,9 @@ Enter, unless you list it under `run` in the config.
 <summary><b>Where is my data, and who can read it?</b></summary>
 
 On your machine, in `~/.local/state/tmuxresume`, readable only by you.
-tmuxresume itself makes no network connections at all: it runs `tmux`, `ps` and,
-for OpenCode, `opencode db`, and reads and writes files on disk. Pane output is
-saved only if you turn it on.
+tmuxresume itself makes no network connections at all: it runs `tmux`, looks
+at which programs are running, runs `opencode db` for OpenCode panes, and reads
+and writes files on disk. Pane output is saved only if you turn it on.
 
 Two things around it do use the network. Installing or updating downloads the
 binary from GitHub, whether through the TPM plugin, Homebrew or a release
