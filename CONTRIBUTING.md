@@ -10,8 +10,8 @@ with the bug form. The things that help most:
 - the output of `tmuxresume doctor`
 - `tmuxresume --version`, `tmux -V` and your OS
 - what you expected to come back, and what did
-- the watcher's log, `~/.local/state/tmuxresume/default/watch.log` (the
-  folder is named after the tmux socket)
+- the watcher's log, by default `~/.local/state/tmuxresume/default/watch.log`
+  (the folder is named after the tmux socket)
 
 Saved snapshots and pane output can contain paths, commands and anything a
 pane printed. Look through what you paste and leave out anything private.

@@ -47,6 +47,6 @@ body:
     attributes:
       label: Watcher log
       description: >
-        From `~/.local/state/tmuxresume/default/watch.log`, if anything looks
-        relevant. Leave out anything private.
+        By default in `~/.local/state/tmuxresume/default/watch.log`, if
+        anything looks relevant. Leave out anything private.
       render: text
