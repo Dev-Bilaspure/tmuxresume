@@ -369,11 +369,12 @@ real tmux server, build sessions in it, tear everything down and restore it.
 Before each release, the real Claude Code, Codex and OpenCode CLIs run in Docker
 against a fake model, to check every pane comes back on its conversation; shell
 completion is checked on Debian, Ubuntu, Fedora, Alpine and Homebrew; and the
-whole flow is tried by hand, from installing and `tmuxresume init` through
-every feature. After a release, the published binary, the Homebrew cask and a
-fresh TPM install are checked too. FreeBSD builds are released but not tested
-in CI. [How it's tested](https://tmuxresume.vercel.app/docs/testing) has the
-details and how to run each check yourself.
+maintainer runs through the whole flow by hand on macOS and Linux, first
+upgrading an existing install and then from a fresh one, from `tmuxresume init`
+through every feature. After a release, the published binary, the Homebrew
+cask and a fresh TPM install are checked too. FreeBSD builds are released but
+not tested in CI. [How it's tested](https://tmuxresume.vercel.app/docs/testing)
+has the details and how to run each check yourself.
 
 ## Compared to tmux-resurrect and tmux-continuum
 
