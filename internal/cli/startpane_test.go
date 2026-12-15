@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Dev-Bilaspure/tmuxresume/internal/store"
 )
 
 const asTmuxresume = "TMUXRESUME_TEST_AS_BINARY"
@@ -45,7 +47,7 @@ func TestRestoredPanesStartAtTheirFinalSize(t *testing.T) {
 		return strings.TrimSpace(string(out))
 	}
 	tmux("-f", "/dev/null", "new-session", "-d", "-s", "src", "-x", "160", "-y", "40")
-	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
+	t.Cleanup(func() { stopTmux(sock, state) })
 	tmux("set-option", "-g", "default-command", `stty size >"`+sizes+`/$TMUX_PANE"; exec /bin/sh`)
 	tmux("split-window", "-h", "-t", "=src:0")
 	tmux("split-window", "-v", "-t", "=src:0.1")
@@ -80,5 +82,15 @@ func TestRestoredPanesStartAtTheirFinalSize(t *testing.T) {
 		if strings.TrimSpace(string(got)) != size {
 			t.Errorf("pane %s started at %q, but its size is %s", id, strings.TrimSpace(string(got)), size)
 		}
+	}
+}
+
+// stopTmux kills a test's tmux server and waits for the watcher that resume
+// started there to let go of the state directory, so the test can remove it.
+func stopTmux(sock, state string) {
+	_ = exec.Command("tmux", "-L", sock, "kill-server").Run()
+	watcher := store.Store{Dir: filepath.Join(state, sock)}
+	for deadline := time.Now().Add(5 * time.Second); watcher.WatcherRunning() && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
 	}
 }
