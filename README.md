@@ -26,9 +26,9 @@ remember to save.
 
 ```console
 $ tmuxresume ls
-NAME    WINDOWS  PANES  AGENTS  SAVED     STATUS
-dev     4        5      2       3h ago    saved
-web     3        4      2       3h ago    saved
+NAME  WINDOWS  PANES  AGENTS  SAVED   STATUS
+dev   4        5      2       3h ago  saved
+web   3        4      2       3h ago  saved
 
 $ tmuxresume resume web
 ```
@@ -123,8 +123,9 @@ Start tmux and either:
   `[restore]`), and every saved session is rebuilt in the background as soon as
   tmux starts.
 
-With restore on start, if you started plain `tmux`, you're moved to the session
-you saved most recently and the empty one is closed. If you started
+With restore on start, if you started plain `tmux` and haven't used it yet,
+you're moved to the most recently saved of the sessions it rebuilt, and the
+empty one is closed. If you started
 `tmux new -s web` and `web` is saved, that empty `web` becomes the saved one. A
 session you've already started using is never touched.
 
@@ -190,8 +191,9 @@ instead of running them.
 Inside tmux, `prefix + R` opens a popup listing your saved sessions. Use the
 arrow keys or `j`/`k`, and Enter to switch to a running session or rebuild a
 saved one. Below them, under "Closed recently", are the windows and panes you
-closed. To tidy up, press `x` on a saved session that isn't running and confirm
-with `y` to forget it.
+closed. To tidy up, press `x` on a saved session and confirm with `y` to forget
+it. That works on a session that isn't running, one you've untracked, or the
+saved copy of a session whose name a new session took.
 
 If `R` is already bound in your config, tmuxresume leaves it alone; choose
 another key with `key` under `[picker]`, and `tmuxresume doctor` tells you when
@@ -228,7 +230,7 @@ Each coding agent is resumed on the conversation it had open, by id rather than
 by name, since names change and two conversations can share one. A pane whose
 agent hadn't started a conversation yet comes back as a fresh one. If a
 conversation has since been deleted, or tmuxresume can't tell which one a pane
-had, the pane opens the agent's own picker instead of guessing.
+had, the pane opens the agent's own list of conversations instead of guessing.
 
 <details>
 <summary>Claude Code</summary>
@@ -250,10 +252,11 @@ runs the real CLI in Docker.
 Codex keeps its conversations in a background process shared by every running
 Codex, so nothing on disk says which pane has which thread. It does title each
 pane `<thread name> | <dir>` and list thread names in
-`~/.codex/session_index.jsonl`, and tmuxresume matches the two up, preferring an
-exact name, then threads in the pane's own directory. When it can't tell,
-because terminal titles are turned off or two threads share a name, the pane
-opens `codex resume`, which lists that directory's threads. Flags carried over:
+`~/.codex/session_index.jsonl`, and tmuxresume matches the two up. When several
+threads fit, it prefers an exact name, then threads in the pane's own
+directory, then the most recent. When none fits, because terminal titles are
+turned off, or the thread is gone, the pane opens `codex resume`, which lists
+that directory's threads. Flags carried over:
 `--model`, `--profile`, `--sandbox`, `--ask-for-approval`, `--add-dir`,
 `--enable`, `--disable`, `--local-provider`, `--oss`, `--search`,
 `--no-alt-screen` and `--dangerously-bypass-approvals-and-sandbox`. Checked
@@ -348,8 +351,8 @@ saved.
 
 A new session can also take a saved session's name, say when `tmux new -s web`
 is muscle memory after a reboot. tmuxresume knows it isn't the session it saved,
-so the saved one stays until the new session outgrows it. `ls` shows it as
-`saved (name in use)`, and `tmuxresume resume web` offers to swap the new
+so the saved one stays while the new session is smaller than it. `ls` shows
+it as `saved (name in use)`, and `tmuxresume resume web` offers to swap the new
 session for the saved one.
 
 Snapshots are JSON files, readable only by you, in `$XDG_STATE_HOME/tmuxresume`
@@ -394,8 +397,9 @@ Enter, unless you list it under `run` in the config.
 <summary><b>Where is my data, and who can read it?</b></summary>
 
 On your machine, in `~/.local/state/tmuxresume`, readable only by you.
-tmuxresume itself makes no network connections at all: it runs tmux and reads
-and writes files on disk. Pane output is saved only if you turn it on.
+tmuxresume itself makes no network connections at all: it runs `tmux`, `ps` and,
+for OpenCode, `opencode db`, and reads and writes files on disk. Pane output is
+saved only if you turn it on.
 
 Two things around it do use the network. Installing or updating downloads the
 binary from GitHub, whether through the TPM plugin, Homebrew or a release
@@ -432,8 +436,8 @@ needs nothing but tmux.
 <details>
 <summary><b>Which tmux versions?</b></summary>
 
-3.0 or newer, and 3.2 or newer for the popup picker. CI runs on tmux 3.2 and
-3.4 on Linux and the latest on macOS.
+3.0 or newer, and 3.2 or newer for the popup picker. CI tests every change on
+Ubuntu 22.04, whose tmux is 3.2, and on the latest Ubuntu and macOS.
 
 </details>
 
