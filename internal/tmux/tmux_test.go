@@ -149,9 +149,15 @@ func TestFormatsKeepDollarsInTmux(t *testing.T) {
 		"#{default-command}":   `exec $SHELL \$HOME`,
 		"#{pane_current_path}": dir,
 	} {
-		got, err := c.Run("display-message", "-p", "-t", "=s:", format)
-		if err != nil {
-			t.Fatal(err)
+		var got string
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			var err error
+			if got, err = c.Run("display-message", "-p", "-t", "=s:", format); err != nil {
+				t.Fatal(err)
+			}
+			if got == want || time.Now().After(deadline) {
+				break
+			}
 		}
 		if got != want {
 			t.Errorf("%s = %q, want %q", format, got, want)
