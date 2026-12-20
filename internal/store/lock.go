@@ -40,6 +40,12 @@ func (s Store) LockRestore(name string, timeout time.Duration) (*Lock, error) {
 	return wait(s.restoreLock(name), timeout)
 }
 
+// LockGroup makes restores of sessions from one session group take turns, so
+// only the first builds the group's windows and the rest join it.
+func (s Store) LockGroup(id string, timeout time.Duration) (*Lock, error) {
+	return wait(filepath.Join(s.Dir, "restoring", "groups", url.PathEscape(id)+".lock"), timeout)
+}
+
 func wait(path string, timeout time.Duration) (*Lock, error) {
 	deadline := time.Now().Add(timeout)
 	for {
