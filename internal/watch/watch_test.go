@@ -53,6 +53,7 @@ type memStore struct {
 	snaps     map[string]snapshot.Snapshot
 	saves     int
 	restoring map[string]bool
+	restored  map[string]time.Time
 }
 
 func (m *memStore) Load(name string) (snapshot.Snapshot, error) {
@@ -79,7 +80,9 @@ func (m *memStore) Rename(from, to string) (bool, error) {
 	return true, nil
 }
 
-func (m *memStore) Restoring(name string) bool { return m.restoring[name] }
+func (m *memStore) RestoringSince(name string, t time.Time) bool {
+	return m.restoring[name] || m.restored[name].After(t)
+}
 
 func (m *memStore) Saved(name string) bool {
 	_, ok := m.snaps[name]
@@ -153,6 +156,25 @@ func TestRestoreInProgressIsNotSaved(t *testing.T) {
 	_ = w.Tick(done.Add(20 * time.Second))
 	if got := len(st.snaps["dev"].Windows); got != 1 {
 		t.Errorf("settled state not saved after restore: %d windows", got)
+	}
+}
+
+func TestRestoreEndingDuringCaptureIsNotSaved(t *testing.T) {
+	st := &memStore{
+		snaps:     map[string]snapshot.Snapshot{"dev": snap("dev", "a", "b")},
+		restoring: map[string]bool{"dev": true},
+		restored:  map[string]time.Time{},
+	}
+	w := newWatcher(st, &fakeTmux{})
+	w.Capture = func() ([]capture.Session, error) {
+		st.restoring["dev"], st.restored["dev"] = false, time.Now()
+		return []capture.Session{{ID: "$1", Snapshot: snap("dev", "a", "b", "half-built")}}, nil
+	}
+	if err := w.Tick(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if st.saves != 0 {
+		t.Errorf("saved what was captured while the restore was finishing: %+v", st.snaps["dev"])
 	}
 }
 

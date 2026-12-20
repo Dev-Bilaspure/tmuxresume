@@ -46,6 +46,8 @@ func procs() *proc.Table {
 		77:  {"tmux: server (/tmp/tmux-501/default)"},
 		170: {"tmux: server (/tmp/tmux-501/default)"},
 		122: {"/opt/bin/typescript-language-server", "--stdio"},
+		180: {"/usr/local/bin/tmuxresume", "start-pane", "--wait"},
+		190: {"/opt/other/tmuxresume", "start-pane"},
 	}
 	return proc.NewTable([]proc.Entry{
 		{PID: 10, PPID: 1, Name: "-zsh"},
@@ -86,6 +88,8 @@ func procs() *proc.Table {
 		{PID: 160, PPID: 1, Name: "tmux: server"},
 		{PID: 77, PPID: 1, Name: "tmux: server"},
 		{PID: 170, PPID: 77, Name: "tmux: server"},
+		{PID: 180, PPID: 1, Name: "tmuxresume"},
+		{PID: 190, PPID: 1, Name: "tmuxresume"},
 	}, func(pid int) ([]string, error) { return argv[pid], nil })
 }
 
@@ -123,7 +127,7 @@ func command(args ...string) snapshot.Program {
 }
 
 func TestPrograms(t *testing.T) {
-	c := Capturer{Procs: procs(), Agents: []agent.Agent{claudeWith(t, 21)}, Now: time.Unix(1, 0)}
+	c := Capturer{Procs: procs(), Agents: []agent.Agent{claudeWith(t, 21)}, Now: time.Unix(1, 0), Self: "/usr/local/bin/tmuxresume"}
 	cases := []struct {
 		name string
 		pane tmux.Pane
@@ -147,6 +151,8 @@ func TestPrograms(t *testing.T) {
 		{"long name cut short by Linux", pane(11, 0, 120, "typescript-language-server"), command("/opt/bin/typescript-language-server", "--stdio"), "/pane"},
 		{"login shell still starting", pane(13, 0, 160, "tmux"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
 		{"pane process not yet started", pane(14, 0, 170, "tmux"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
+		{"restored pane waiting for its layout", pane(15, 0, 180, "tmuxresume"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
+		{"another tmuxresume run by hand", pane(16, 0, 190, "tmuxresume"), command("/opt/other/tmuxresume", "start-pane"), "/pane"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -166,7 +172,7 @@ func TestPrograms(t *testing.T) {
 
 func TestSessionsGroupsAndSorts(t *testing.T) {
 	other := pane(1, 0, 10, "zsh")
-	other.SessionID, other.SessionName = "$2", "dev"
+	other.SessionID, other.SessionName, other.Group = "$2", "dev", "1765340000-77/dev"
 	panes := []tmux.Pane{pane(2, 1, 10, "zsh"), pane(2, 0, 10, "zsh"), other, pane(1, 0, 10, "zsh")}
 
 	sessions := Capturer{Procs: procs(), Host: "mac"}.Sessions(panes)
@@ -184,8 +190,11 @@ func TestSessionsGroupsAndSorts(t *testing.T) {
 	if !slices.Equal(order, []int{1, 0, 2, 0, 1}) {
 		t.Errorf("order = %v", order)
 	}
-	if s.Host != "mac" || s.Version != snapshot.Version || s.Instance != "1765340000-77$1" {
+	if s.Host != "mac" || s.Version != snapshot.Version || s.Instance != "1765340000-77$1" || s.Group != "" {
 		t.Errorf("metadata not set: %+v", s)
+	}
+	if g := sessions[1].Snapshot.Group; g != "1765340000-77/dev" {
+		t.Errorf("group = %q", g)
 	}
 	if w := s.Windows[1]; w.ID != "@2" || w.Panes[0].ID != "%20" || w.Panes[1].ID != "%21" {
 		t.Errorf("ids not recorded: %+v", w)

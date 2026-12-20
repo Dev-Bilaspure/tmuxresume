@@ -33,6 +33,9 @@ type resumeOptions struct {
 	// onStart is set when tmux has just started, when a session the user
 	// has started working in must be left alone.
 	onStart bool
+	// built maps each session group rebuilt so far in this run to a session
+	// in it, since a dry run doesn't create them.
+	built map[string]string
 }
 
 func resumeCmd(a *app) *cobra.Command {
@@ -158,15 +161,23 @@ func (a *app) swapIn(name string, o resumeOptions) error {
 // opening at login, take turns: the second waits and then finds the session
 // running.
 func (a *app) lockRestore(target string) (*store.Lock, error) {
-	lock, err := a.store.LockRestore(target, time.Second)
+	return a.takeTurn(target, func(d time.Duration) (*store.Lock, error) { return a.store.LockRestore(target, d) })
+}
+
+func (a *app) lockGroup(name, group string) (*store.Lock, error) {
+	return a.takeTurn(name+"'s group", func(d time.Duration) (*store.Lock, error) { return a.store.LockGroup(group, d) })
+}
+
+func (a *app) takeTurn(what string, lock func(time.Duration) (*store.Lock, error)) (*store.Lock, error) {
+	l, err := lock(time.Second)
 	if errors.Is(err, store.ErrLocked) {
-		fmt.Fprintf(a.errOut, "Waiting for another tmuxresume to finish restoring %s...\n", target)
-		lock, err = a.store.LockRestore(target, time.Minute)
+		fmt.Fprintf(a.errOut, "Waiting for another tmuxresume to finish restoring %s...\n", what)
+		l, err = lock(time.Minute)
 	}
 	if errors.Is(err, store.ErrLocked) {
-		return nil, fmt.Errorf("%s is still being restored by another tmuxresume", target)
+		return nil, fmt.Errorf("%s is still being restored by another tmuxresume", what)
 	}
-	return lock, err
+	return l, err
 }
 
 func (a *app) rebuild(name, target string, o resumeOptions) error {
@@ -188,18 +199,63 @@ func (a *app) rebuild(name, target string, o resumeOptions) error {
 	if err != nil {
 		return err
 	}
-	err = restore.Restore(runner, snap, restore.Options{
+	if o.snapshot != "" {
+		snap.Group = ""
+	}
+	if snap.Group != "" && !o.dryRun {
+		lock, err := a.lockGroup(target, snap.Group)
+		if err != nil {
+			return err
+		}
+		defer lock.Release()
+	}
+	host, err := a.groupHost(snap.Group, o.built)
+	if err != nil {
+		return err
+	}
+	opts := restore.Options{
 		Name:  target,
 		Runs:  a.cfg.Runs,
 		Warnf: a.warnf,
 		Pace:  o.pace,
 		Start: a.paneStart(name, snap.Instance),
-	})
-	if err != nil || o.dryRun {
+	}
+	if host != "" {
+		err = restore.Join(runner, snap, host, opts)
+	} else {
+		err = restore.Restore(runner, snap, opts)
+	}
+	if err != nil {
 		return err
 	}
-	a.startWatcher()
+	if snap.Group != "" && o.built != nil {
+		o.built[snap.Group] = target
+	}
+	if !o.dryRun {
+		a.startWatcher()
+	}
 	return nil
+}
+
+// groupHost returns a running session in the session group, which a session
+// saved in it joins rather than building the group's windows again.
+func (a *app) groupHost(group string, built map[string]string) (string, error) {
+	if group == "" {
+		return "", nil
+	}
+	if host, ok := built[group]; ok {
+		return host, nil
+	}
+	panes, err := a.tmux.Panes()
+	if err != nil && !errors.Is(err, tmux.ErrNoServer) {
+		return "", err
+	}
+	for _, p := range panes {
+		if p.Group == group {
+			return p.SessionName, nil
+		}
+	}
+	return "", nil
 }
 
 func (a *app) saved(name string) bool {
@@ -219,13 +275,14 @@ func (a *app) resumeAll(o resumeOptions) error {
 		return err
 	}
 	running := a.running()
+	built := map[string]string{}
 	var errs []error
 	restored := 0
 	for _, s := range snaps {
 		if _, ok := running[s.Session]; ok || !a.cfg.Tracks(s.Session) {
 			continue
 		}
-		if err := a.resume(s.Session, resumeOptions{detached: true, dryRun: o.dryRun, pace: agentPace}); err != nil {
+		if err := a.resume(s.Session, resumeOptions{detached: true, dryRun: o.dryRun, pace: agentPace, built: built}); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", s.Session, err))
 			continue
 		}

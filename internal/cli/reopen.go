@@ -71,14 +71,22 @@ func (a *app) closed() ([]closed.Item, error) {
 		}
 		instances[p.SessionName] = p.Server + p.SessionID
 	}
+	// Window and pane ids are unique to the server, and sessions in a group
+	// share their windows, so an id closed or reopened in one is in all.
+	listed := map[string]bool{}
+	for _, name := range names {
+		for id := range a.store.Reopened(instances[name]) {
+			listed[id] = true
+		}
+	}
 	var items []closed.Item
 	for _, name := range names {
 		if !a.cfg.Tracks(name) {
 			continue
 		}
-		done := a.store.Reopened(instances[name])
 		for _, it := range closed.Find(name, instances[name], a.snapshots(name), func(id string) bool { return open[id] }) {
-			if _, ok := done[it.ID()]; !ok {
+			if !listed[it.ID()] {
+				listed[it.ID()] = true
 				items = append(items, it)
 			}
 		}

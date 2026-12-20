@@ -146,7 +146,9 @@ session you've already started using is never touched.
 | Anything else: `npm run dev`, `ssh`, … | the command line | typed at the prompt, not run; press Enter |
 
 Every window comes back at its original index and name, every pane in its
-original directory and layout.
+original directory and layout. Grouped sessions (`tmux new-session -t`) come
+back as a group: their shared windows are rebuilt once, and each session shows
+the window it had open.
 
 Viewers that are started again are `vi`, `vim`, `nvim`, `view`, `nano`, `hx`,
 `less`, `more`, `man`, `tail`, `top`, `htop`, `btop`, `tig` and `lazygit`, unless
@@ -367,14 +369,16 @@ Every push runs the whole test suite with Go's race detector on Ubuntu 22.04
 real tmux server, build sessions in it, tear everything down and restore it.
 
 Before each release, the real Claude Code, Codex and OpenCode CLIs run in Docker
-against a fake model, to check every pane comes back on its conversation; shell
-completion is checked on Debian, Ubuntu, Fedora, Alpine and Homebrew; and the
-maintainer runs through the whole flow by hand on macOS and Linux, first
-upgrading an existing install and then from a fresh one, from `tmuxresume init`
-through every feature. After a release, the published binary, the Homebrew
-cask and a fresh TPM install are checked too. FreeBSD builds are released but
-not tested in CI. [How it's tested](https://tmuxresume.vercel.app/docs/testing)
-has the details and how to run each check yourself.
+against a fake model, to check every pane comes back on its conversation;
+grouped sessions are restored in every shape with the real watcher against
+tmux 3.0 to 3.4; shell completion is checked on Debian, Ubuntu, Fedora, Alpine
+and Homebrew; and the maintainer runs through the whole flow by hand on macOS
+and Linux, first upgrading an existing install and then from a fresh one, from
+`tmuxresume init` through every feature. After a release, the published binary,
+the Homebrew cask and a fresh TPM install are checked too. FreeBSD builds are
+released but not tested in CI.
+[How it's tested](https://tmuxresume.vercel.app/docs/testing) has the details
+and how to run each check yourself.
 
 ## Compared to tmux-resurrect and tmux-continuum
 

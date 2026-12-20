@@ -78,7 +78,7 @@ func Restore(r Runner, s snapshot.Snapshot, o Options) error {
 	if len(windows) == 0 {
 		return errors.New("snapshot has no windows")
 	}
-	b := builder{r: r, o: o, name: cmp.Or(o.Name, s.Session), origin: s.Origin}
+	b := builder{r: r, o: o, name: cmp.Or(o.Name, s.Session), origin: s.Origin, group: s.Group}
 	if err := b.restore(windows); err != nil {
 		if b.created {
 			_, _ = r.Run("kill-session", "-t", "="+b.name)
@@ -88,11 +88,36 @@ func Restore(r Runner, s snapshot.Snapshot, o Options) error {
 	return nil
 }
 
+// Join rebuilds s as a new session in the group of the running session host,
+// which already has the group's windows and their programs. Only the window s
+// had current is chosen.
+func Join(r Runner, s snapshot.Snapshot, host string, o Options) error {
+	o.fill()
+	b := builder{r: r, o: o, name: cmp.Or(o.Name, s.Session), origin: s.Origin, group: s.Group}
+	if _, err := r.Run("new-session", "-d", "-t", "="+host, "-s", b.name); err != nil {
+		return err
+	}
+	if err := b.mark(); err != nil {
+		_, _ = r.Run("kill-session", "-t", "="+b.name)
+		return err
+	}
+	for _, w := range s.Windows {
+		if !w.Active {
+			continue
+		}
+		if _, err := r.Run("select-window", "-t", b.target(strconv.Itoa(w.Index))); err != nil {
+			o.Warnf("%s: could not show window %d (%s): %v", b.name, w.Index, w.Name, err)
+		}
+	}
+	return nil
+}
+
 type builder struct {
 	r       Runner
 	o       Options
 	name    string
 	origin  string
+	group   string
 	created bool
 	sh      *string
 }
@@ -297,8 +322,8 @@ func (b *builder) window(w snapshot.Window, first bool, starts [][]string) ([]st
 			return panes, err
 		}
 	}
-	if first && b.origin != "" {
-		if _, err := b.r.Run("set-option", "-t", b.target(""), tmux.OriginOption, b.origin); err != nil {
+	if first {
+		if err := b.mark(); err != nil {
 			return panes, err
 		}
 	}
@@ -323,6 +348,20 @@ func (b *builder) window(w snapshot.Window, first bool, starts [][]string) ([]st
 		return panes, b.ready(panes)
 	}
 	return panes, nil
+}
+
+// mark sets the options by which a rebuilt session is known later as the
+// saved one.
+func (b *builder) mark() error {
+	for _, o := range [][2]string{{tmux.OriginOption, b.origin}, {tmux.GroupOption, b.group}} {
+		if o[1] == "" {
+			continue
+		}
+		if _, err := b.r.Run("set-option", "-t", b.target(""), o[0], o[1]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (b *builder) ready(panes []string) error {

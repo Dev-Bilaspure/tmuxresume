@@ -32,6 +32,8 @@ type Capturer struct {
 	// Path is the PATH a new tmux pane starts with, which is what a
 	// rebuilt pane's shell will search.
 	Path string
+	// Self is the tmuxresume executable, which rebuilt panes start through.
+	Self string
 }
 
 type Session struct {
@@ -53,6 +55,7 @@ func (c Capturer) Sessions(panes []tmux.Pane) []Session {
 				Session:  p.SessionName,
 				Origin:   p.Origin,
 				Instance: p.Server + p.SessionID,
+				Group:    p.Group,
 				Host:     c.Host,
 				SavedAt:  c.Now,
 			}})
@@ -253,8 +256,12 @@ func (c Capturer) interactiveShell(pid int) bool {
 }
 
 // starting reports whether a pane's process is still the copy of the tmux
-// server that is about to become its shell or command.
+// server that is about to become its shell or command, or tmuxresume's
+// start-pane, which becomes a rebuilt pane's shell.
 func (c Capturer) starting(p tmux.Pane) bool {
+	if args := c.Procs.Args(p.PID); c.Self != "" && len(args) > 1 && args[0] == c.Self && args[1] == "start-pane" {
+		return true
+	}
 	_, pid, ok := strings.Cut(p.Server, "-")
 	server, err := strconv.Atoi(pid)
 	if !ok || err != nil || server == p.PID || len(c.Procs.Children(p.PID)) > 0 {

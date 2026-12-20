@@ -59,7 +59,7 @@ func (a *app) capture() ([]capture.Session, error) {
 		return nil, err
 	}
 	host, _ := os.Hostname()
-	c := capture.Capturer{Procs: procs, Agents: agent.Load(), Host: host, Now: time.Now(), Path: a.panePath()}
+	c := capture.Capturer{Procs: procs, Agents: agent.Load(), Host: host, Now: time.Now(), Path: a.panePath(), Self: a.self}
 	return c.Sessions(panes), nil
 }
 

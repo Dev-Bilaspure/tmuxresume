@@ -162,6 +162,70 @@ func TestRoundTrip(t *testing.T) {
 	})
 }
 
+func TestGroupRoundTrip(t *testing.T) {
+	c := startServer(t)
+	work := dir(t)
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := c.Run(args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	run("new-session", "-d", "-s", "main", "-n", "code", "-c", work)
+	run("new-window", "-t", "=main:1", "-n", "logs", "-c", work, "sleep 300")
+	run("new-session", "-d", "-t", "=main", "-s", "side")
+	run("select-window", "-t", "=main:0")
+	run("select-window", "-t", "=side:1")
+	waitFor(t, func() (bool, string) {
+		p := snapshotOf(t, c, "main", nil).Windows[1].Panes[0].Program
+		return p.Kind == snapshot.Command, fmt.Sprintf("%+v", p)
+	})
+	main, side := snapshotOf(t, c, "main", nil), snapshotOf(t, c, "side", nil)
+	if main.Group == "" || side.Group != main.Group {
+		t.Fatalf("groups = %q and %q", main.Group, side.Group)
+	}
+	run("kill-session", "-t", "=main")
+	run("kill-session", "-t", "=side")
+
+	if err := Restore(c, main, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Join(c, side, "main", Options{}); err != nil {
+		t.Fatal(err)
+	}
+	windows := func(session string) string {
+		return run("list-windows", "-t", "="+session, "-F", "#{window_id} #{window_name} #{window_active}")
+	}
+	mainWindows, sideWindows := strings.Split(windows("main"), "\n"), strings.Split(windows("side"), "\n")
+	if len(mainWindows) != 2 || len(sideWindows) != 2 {
+		t.Fatalf("main has %q, side has %q", mainWindows, sideWindows)
+	}
+	for i := range mainWindows {
+		mainID, _, _ := strings.Cut(mainWindows[i], " ")
+		sideID, _, _ := strings.Cut(sideWindows[i], " ")
+		if mainID != sideID {
+			t.Errorf("main and side don't share their windows: %q, %q", mainWindows, sideWindows)
+		}
+	}
+	if !strings.HasSuffix(mainWindows[0], " 1") || !strings.HasSuffix(sideWindows[1], " 1") {
+		t.Errorf("current windows: main %q, side %q", mainWindows, sideWindows)
+	}
+	panes := strings.Fields(run("list-panes", "-a", "-F", "#{pane_id}"))
+	slices.Sort(panes)
+	if panes = slices.Compact(panes); len(panes) != 3 {
+		t.Errorf("panes %q are running, want the boot session's and two", panes)
+	}
+	waitFor(t, func() (bool, string) {
+		logs := run("capture-pane", "-p", "-J", "-t", "=main:1")
+		return strings.Count(logs, "sleep 300") == 1, logs
+	})
+	if got := snapshotOf(t, c, "side", nil); got.Group != main.Group || got.Origin != side.Origin {
+		t.Errorf("rebuilt side is in %q from %q, want %q from %q", got.Group, got.Origin, main.Group, side.Origin)
+	}
+}
+
 var (
 	paneIDs     = regexp.MustCompile(`(\d+x\d+,\d+,\d+),\d+`)
 	jsonPaneIDs = regexp.MustCompile(`,"I":"%\d+"`)

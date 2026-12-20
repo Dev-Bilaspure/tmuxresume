@@ -15,10 +15,13 @@ type Snapshot struct {
 	Origin  string `json:"origin,omitempty"`
 	// Instance is the running session it was taken from, within which
 	// window and pane ids are unique.
-	Instance string    `json:"instance,omitempty"`
-	Host     string    `json:"host,omitempty"`
-	SavedAt  time.Time `json:"saved_at"`
-	Windows  []Window  `json:"windows"`
+	Instance string `json:"instance,omitempty"`
+	// Group identifies the session group it was in. Sessions in a group
+	// share their windows, and each shows one of them.
+	Group   string    `json:"group,omitempty"`
+	Host    string    `json:"host,omitempty"`
+	SavedAt time.Time `json:"saved_at"`
+	Windows []Window  `json:"windows"`
 }
 
 type Window struct {

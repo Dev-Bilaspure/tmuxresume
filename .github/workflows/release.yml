@@ -80,7 +80,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [completion, claude, codex, opencode]
+        check: [completion, claude, codex, opencode, groups]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

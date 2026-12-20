@@ -182,6 +182,57 @@ func TestRestoreCleansUpOnFailure(t *testing.T) {
 	}
 }
 
+func TestRestoreMarksTheGroup(t *testing.T) {
+	snap := schema()
+	snap.Group = "1765000000-7/schema"
+	r := &fakeRunner{base: "1"}
+	if err := Restore(r, snap, Options{Agents: claude(t, true), DirExists: exists}); err != nil {
+		t.Fatal(err)
+	}
+	r.has(t, "set-option -t '=schema:' @tmuxresume-group 1765000000-7/schema")
+}
+
+func TestJoin(t *testing.T) {
+	snap := schema()
+	snap.Session, snap.Group = "side", "1765000000-7/schema"
+	r := &fakeRunner{}
+	if err := Join(r, snap, "schema", Options{Agents: claude(t, true)}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"new-session -d -t '=schema' -s side",
+		"set-option -t '=side:' @tmuxresume-origin 1765000000",
+		"set-option -t '=side:' @tmuxresume-group 1765000000-7/schema",
+		"select-window -t '=side:2'",
+	}
+	if !slices.Equal(r.calls, want) {
+		t.Errorf("calls:\n%s\nwant:\n%s", strings.Join(r.calls, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestJoinWarnsWhenTheCurrentWindowIsGone(t *testing.T) {
+	var warnings []string
+	r := &fakeRunner{failOn: "select-window"}
+	err := Join(r, schema(), "main", Options{Name: "side", Warnf: func(f string, a ...any) { warnings = append(warnings, fmt.Sprintf(f, a...)) }})
+	if err != nil || len(warnings) != 1 || !strings.Contains(warnings[0], "window 2") {
+		t.Errorf("err = %v, warnings = %q", err, warnings)
+	}
+}
+
+func TestJoinCleansUpOnFailure(t *testing.T) {
+	r := &fakeRunner{failOn: "set-option"}
+	if err := Join(r, schema(), "main", Options{Name: "side"}); err == nil {
+		t.Fatal("expected error")
+	}
+	if last := r.calls[len(r.calls)-1]; last != "kill-session -t '=side'" {
+		t.Errorf("last call = %q", last)
+	}
+	r = &fakeRunner{failOn: "new-session"}
+	if err := Join(r, schema(), "main", Options{Name: "side"}); err == nil || len(r.calls) != 1 {
+		t.Errorf("err = %v, calls = %q", err, r.calls)
+	}
+}
+
 func TestRestoreWaitsForPrompt(t *testing.T) {
 	r := &promptRunner{fakeRunner: fakeRunner{base: "0"}, blank: 3}
 	if err := Restore(r, schema(), Options{Agents: claude(t, true), DirExists: exists, PromptWait: time.Second}); err != nil {
