@@ -16,7 +16,7 @@ type Store interface {
 	Load(name string) (snapshot.Snapshot, error)
 	Save(s snapshot.Snapshot, keep int) error
 	Rename(from, to string) (bool, error)
-	Restoring(name string) bool
+	RestoringSince(name string, t time.Time) bool
 	Saved(name string) bool
 }
 
@@ -75,6 +75,8 @@ func (w *Watcher) Tick(now time.Time) error {
 	if w.sessions == nil {
 		w.sessions, w.names = map[string]*session{}, map[string]string{}
 	}
+	// A restore that ends while tmux is being read leaves a half-built capture.
+	started := time.Now()
 	captured, err := w.Capture()
 	if err != nil {
 		return err
@@ -97,7 +99,7 @@ func (w *Watcher) Tick(now time.Time) error {
 		if s.observed == nil || !s.observed.Equal(c.Snapshot) {
 			s.observed, s.since = &c.Snapshot, now
 		}
-		if w.Store.Restoring(name) {
+		if w.Store.RestoringSince(name, started) {
 			s.since = now
 			continue
 		}

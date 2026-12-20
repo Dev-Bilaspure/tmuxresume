@@ -15,6 +15,9 @@ var ErrLocked = errors.New("lock is held by another process")
 
 type Lock struct {
 	f *os.File
+	// stamp is set on restore locks, whose release is recorded as the
+	// file's modification time.
+	stamp bool
 }
 
 // Lock takes the watcher lock, so only one watcher records each tmux socket.
@@ -37,7 +40,11 @@ func (s Store) WatcherRunning() bool {
 // If another restore of the same session is under way it waits for it, up to
 // timeout.
 func (s Store) LockRestore(name string, timeout time.Duration) (*Lock, error) {
-	return wait(s.restoreLock(name), timeout)
+	l, err := wait(s.restoreLock(name), timeout)
+	if l != nil {
+		l.stamp = true
+	}
+	return l, err
 }
 
 // LockGroup makes restores of sessions from one session group take turns, so
@@ -61,11 +68,26 @@ func (s Store) Restoring(name string) bool {
 	return held(s.restoreLock(name))
 }
 
+// RestoringSince reports whether a session is being restored, or was at any
+// time since t. Some file systems keep modification times to the second, so a
+// restore that ended up to a second before t counts too.
+func (s Store) RestoringSince(name string, t time.Time) bool {
+	if s.Restoring(name) {
+		return true
+	}
+	info, err := os.Stat(s.restoreLock(name))
+	return err == nil && info.ModTime().After(t.Add(-time.Second))
+}
+
 func (s Store) restoreLock(name string) string {
 	return filepath.Join(s.Dir, "restoring", url.PathEscape(name)+".lock")
 }
 
 func (l *Lock) Release() {
+	if l.stamp {
+		now := time.Now()
+		_ = os.Chtimes(l.f.Name(), now, now)
+	}
 	_ = unix.Flock(int(l.f.Fd()), unix.LOCK_UN)
 	l.f.Close()
 }

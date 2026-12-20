@@ -259,6 +259,28 @@ func TestRestoreLock(t *testing.T) {
 	}
 }
 
+func TestRestoringSince(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	before := time.Now()
+	if s.RestoringSince("dev", before) {
+		t.Fatal("never restored")
+	}
+	l, err := s.LockRestore("dev", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.RestoringSince("dev", time.Now().Add(time.Hour)) {
+		t.Error("a restore under way doesn't count")
+	}
+	l.Release()
+	if !s.RestoringSince("dev", before) {
+		t.Error("a restore that ended since doesn't count")
+	}
+	if s.RestoringSince("dev", time.Now().Add(2*time.Second)) || s.RestoringSince("other", before) {
+		t.Error("counted a restore from before, or of another session")
+	}
+}
+
 func TestGroupLock(t *testing.T) {
 	s := Store{Dir: t.TempDir()}
 	l, err := s.LockGroup("1765000000-7/main", 0)
