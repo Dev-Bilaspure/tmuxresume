@@ -178,6 +178,10 @@ func TestGroupRoundTrip(t *testing.T) {
 	run("new-session", "-d", "-t", "=main", "-s", "side")
 	run("select-window", "-t", "=main:0")
 	run("select-window", "-t", "=side:1")
+	waitFor(t, func() (bool, string) {
+		p := snapshotOf(t, c, "main", nil).Windows[1].Panes[0].Program
+		return p.Kind == snapshot.Command, fmt.Sprintf("%+v", p)
+	})
 	main, side := snapshotOf(t, c, "main", nil), snapshotOf(t, c, "side", nil)
 	if main.Group == "" || side.Group != main.Group {
 		t.Fatalf("groups = %q and %q", main.Group, side.Group)
@@ -214,7 +218,7 @@ func TestGroupRoundTrip(t *testing.T) {
 		t.Errorf("panes %q are running, want the boot session's and two", panes)
 	}
 	waitFor(t, func() (bool, string) {
-		logs := run("capture-pane", "-p", "-t", "=main:1")
+		logs := run("capture-pane", "-p", "-J", "-t", "=main:1")
 		return strings.Count(logs, "sleep 300") == 1, logs
 	})
 	if got := snapshotOf(t, c, "side", nil); got.Group != main.Group || got.Origin != side.Origin {

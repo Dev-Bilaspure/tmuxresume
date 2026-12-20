@@ -421,7 +421,7 @@ func TestGroupedSessions(t *testing.T) {
 			t.Errorf("windows are %v", names)
 		}
 		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-			typed := strings.Count(tmux("capture-pane", "-p", "-t", "="+sessions[0]+":logs"), "sleep 300")
+			typed := strings.Count(tmux("capture-pane", "-p", "-J", "-t", "="+sessions[0]+":logs"), "sleep 300")
 			if typed == 1 {
 				break
 			}
@@ -441,7 +441,12 @@ func TestGroupedSessions(t *testing.T) {
 	tmux("new-session", "-d", "-s", "notes", "-c", work)
 	tmux("select-window", "-t", "=main:code")
 	tmux("select-window", "-t", "=side:logs")
-	run("save")
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		run("save")
+		if strings.Contains(run("show", "main"), "command  sleep 300") {
+			break
+		}
+	}
 
 	tmux("kill-session", "-t", "=side")
 	if out := run("resume", "side", "--detached"); !strings.Contains(out, "side is ready") {
