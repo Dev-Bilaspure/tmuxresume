@@ -613,6 +613,71 @@ func TestImport(t *testing.T) {
 	}
 }
 
+func TestReopenInAGroup(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	state := t.TempDir()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+
+	sock := fmt.Sprintf("tmuxresume-reopen-group-%d", os.Getpid())
+	work, _ := filepath.EvalSymlinks(t.TempDir())
+	tmux := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("tmux", append([]string{"-L", sock}, args...)...)
+		cmd.Env = append(os.Environ(), "SHELL=/bin/sh")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	tmux("-f", "/dev/null", "new-session", "-d", "-s", "main", "-n", "editor", "-c", work)
+	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
+	tmux("new-window", "-d", "-t", "=main:1", "-n", "logs", "-c", work, "sleep 300")
+	tmux("new-session", "-d", "-t", "=main", "-s", "side")
+
+	answer := func(input string, args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		a := &app{in: strings.NewReader(input), out: &out, errOut: &out, interactive: input != ""}
+		root := newRoot(a, "test")
+		root.SetArgs(append([]string{"-L", sock}, args...))
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out.String())
+		}
+		return out.String()
+	}
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		answer("", "save")
+		if strings.Contains(answer("", "show", "side"), "command  sleep 300") {
+			break
+		}
+	}
+
+	tmux("kill-window", "-t", "=main:1")
+	if out := answer("", "reopen"); strings.Count(out, "window logs") != 1 {
+		t.Errorf("closed but not saved yet:\n%s", out)
+	}
+	answer("", "save")
+	if out := answer("", "reopen"); strings.Count(out, "window logs") != 1 {
+		t.Errorf("closed and saved:\n%s", out)
+	}
+	if out := answer("\r", "reopen"); !strings.Contains(out, "Reopened window logs") {
+		t.Errorf("reopen:\n%s", out)
+	}
+	if out := answer("", "reopen"); !strings.Contains(out, "Nothing closed") {
+		t.Errorf("after reopening:\n%s", out)
+	}
+	main := tmux("list-windows", "-t", "=main", "-F", "#{window_id}:#{window_name}")
+	if side := tmux("list-windows", "-t", "=side", "-F", "#{window_id}:#{window_name}"); side != main || strings.Count(main, "logs") != 1 {
+		t.Errorf("main has %q, side has %q", main, side)
+	}
+}
+
 func TestReopen(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not installed")
