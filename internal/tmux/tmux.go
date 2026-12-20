@@ -151,6 +151,10 @@ func (c Client) Version() (string, error) {
 // session they were saved from.
 const OriginOption = "@tmuxresume-origin"
 
+// GroupOption is set on sessions tmuxresume rebuilds as part of a session
+// group, to the id of the group they were saved in.
+const GroupOption = "@tmuxresume-group"
+
 // WatcherOption holds the version of tmuxresume recording the server.
 const WatcherOption = "@tmuxresume-watcher"
 
@@ -169,6 +173,8 @@ func (r *fields) origin() string {
 	saved, created := r.str(), r.str()
 	return cmp.Or(saved, created)
 }
+
+var groupFormat = "#{" + GroupOption + "}" + Sep + "#{?session_grouped,#{session_group},}"
 
 type Session struct {
 	Name    string
@@ -224,10 +230,13 @@ func (c Client) HasSession(name string) bool {
 }
 
 type Pane struct {
-	Server       string
-	SessionID    string
-	SessionName  string
-	Origin       string
+	Server      string
+	SessionID   string
+	SessionName string
+	Origin      string
+	// Group identifies the session group the pane's session is in, or is
+	// empty if it isn't in one. See ParsePanes.
+	Group        string
 	WindowID     string
 	WindowIndex  int
 	WindowName   string
@@ -247,10 +256,12 @@ type Pane struct {
 	CursorY      int
 	History      int
 	Alternate    bool
+
+	tmuxGroup string
 }
 
 var paneFormat = strings.Join([]string{
-	"#{start_time}-#{pid}", "#{session_id}", "#{session_name}", originFormat, "#{window_id}", "#{window_index}", "#{window_name}", "#{automatic-rename}",
+	"#{start_time}-#{pid}", "#{session_id}", "#{session_name}", originFormat, groupFormat, "#{window_id}", "#{window_index}", "#{window_name}", "#{automatic-rename}",
 	"#{window_layout}", "#{window_active}", "#{window_zoomed_flag}", "#{window_activity}", "#{pane_id}", "#{pane_index}",
 	"#{pane_active}", "#{pane_pid}", "#{pane_current_path}", "#{pane_current_command}", "#{pane_title}",
 	"#{cursor_x}", "#{cursor_y}", "#{history_size}", "#{alternate_on}",
@@ -266,6 +277,10 @@ func (c Client) Panes() ([]Pane, error) {
 
 // ParsePanes skips a line it can't read, such as one for a pane whose
 // directory has a tab or newline in its name, rather than lose every pane.
+//
+// A session group's id is the one tmuxresume rebuilt it under, if any of its
+// sessions has one. Otherwise it is tmux's name for the group, which lasts as
+// long as the group does, within this run of the server.
 func ParsePanes(out string) ([]Pane, error) {
 	var panes []Pane
 	for _, line := range strings.Split(out, "\n") {
@@ -281,6 +296,8 @@ func ParsePanes(out string) ([]Pane, error) {
 			SessionID:    r.str(),
 			SessionName:  r.str(),
 			Origin:       r.origin(),
+			Group:        r.str(),
+			tmuxGroup:    r.str(),
 			WindowID:     r.str(),
 			WindowIndex:  r.int(),
 			WindowName:   r.str(),
@@ -306,7 +323,22 @@ func ParsePanes(out string) ([]Pane, error) {
 		}
 		panes = append(panes, p)
 	}
+	resolveGroups(panes)
 	return panes, nil
+}
+
+func resolveGroups(panes []Pane) {
+	saved := map[string]string{}
+	for _, p := range panes {
+		if p.tmuxGroup != "" && p.Group != "" && (saved[p.tmuxGroup] == "" || p.Group < saved[p.tmuxGroup]) {
+			saved[p.tmuxGroup] = p.Group
+		}
+	}
+	for i, p := range panes {
+		if p.tmuxGroup != "" {
+			panes[i].Group = cmp.Or(saved[p.tmuxGroup], p.Server+"/"+p.tmuxGroup)
+		}
+	}
 }
 
 type fields struct {

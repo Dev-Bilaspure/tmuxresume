@@ -3,6 +3,7 @@ package tmux
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +15,7 @@ import (
 func line(f ...string) string { return strings.Join(f, Sep) }
 
 func TestParsePanes(t *testing.T) {
-	out := line("1765340000-77", "$0", "work space", "", "1765350000", "@2", "1", "editor", "on", "c3a,200x50,0,0,1", "1", "0", "1765350100", "%3", "0", "1", "4242", "/home/me/my repo", "zsh", "claude | repo", "4", "7", "120", "1") + "\n"
+	out := line("1765340000-77", "$0", "work space", "", "1765350000", "", "", "@2", "1", "editor", "on", "c3a,200x50,0,0,1", "1", "0", "1765350100", "%3", "0", "1", "4242", "/home/me/my repo", "zsh", "claude | repo", "4", "7", "120", "1") + "\n"
 	panes, err := ParsePanes(out)
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +30,7 @@ func TestParsePanes(t *testing.T) {
 }
 
 func TestParsePanesKeepsRestoredOrigin(t *testing.T) {
-	out := line("1-1", "$4", "work", "1765000000", "1765350000", "@0", "0", "zsh", "on", "l", "1", "0", "1", "%9", "0", "1", "77", "/", "zsh", "host", "0", "0", "0", "0")
+	out := line("1-1", "$4", "work", "1765000000", "1765350000", "", "", "@0", "0", "zsh", "on", "l", "1", "0", "1", "%9", "0", "1", "77", "/", "zsh", "host", "0", "0", "0", "0")
 	panes, err := ParsePanes(out)
 	if err != nil || panes[0].Origin != "1765000000" {
 		t.Errorf("got %+v, %v", panes, err)
@@ -37,11 +38,53 @@ func TestParsePanesKeepsRestoredOrigin(t *testing.T) {
 }
 
 func TestParsePanesSkipsBadLines(t *testing.T) {
-	good := line("1-1", "$0", "s", "", "1", "@0", "0", "w", "1", "l", "1", "0", "1", "%1", "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
-	bad := line("1-1", "$0", "s", "", "1", "@0", "x", "w", "1", "l", "1", "0", "1", "%2", "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
+	good := line("1-1", "$0", "s", "", "1", "", "", "@0", "0", "w", "1", "l", "1", "0", "1", "%1", "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
+	bad := line("1-1", "$0", "s", "", "1", "", "", "@0", "x", "w", "1", "l", "1", "0", "1", "%2", "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
 	panes, err := ParsePanes(strings.Join([]string{"only" + Sep + "two", bad, good, "/tmp/with\ttab"}, "\n"))
 	if err != nil || len(panes) != 1 || panes[0].PaneID != "%1" {
 		t.Errorf("got %+v, %v", panes, err)
+	}
+}
+
+func TestParsePanesFindsGroups(t *testing.T) {
+	pane := func(server, session, saved, group string) string {
+		return line(server, session, session, "", "1", saved, group, "@0", "0", "w", "1", "l", "1", "0", "1", "%"+session, "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
+	}
+	cases := []struct {
+		name  string
+		lines []string
+		want  []string
+	}{
+		{"not grouped", []string{pane("1-1", "a", "", "")}, []string{""}},
+		{"grouped", []string{pane("1-1", "a", "", "a"), pane("1-1", "b", "", "a")}, []string{"1-1/a", "1-1/a"}},
+		{"two groups", []string{pane("1-1", "a", "", "a"), pane("1-1", "b", "", "b")}, []string{"1-1/a", "1-1/b"}},
+		{"rebuilt alone", []string{pane("1-1", "a", "9-9/x", "")}, []string{"9-9/x"}},
+		{
+			"rebuilt and joined",
+			[]string{pane("1-1", "a", "9-9/x", "a"), pane("1-1", "b", "9-9/x", "a")},
+			[]string{"9-9/x", "9-9/x"},
+		},
+		{
+			"joined later by hand",
+			[]string{pane("1-1", "a", "", "b"), pane("1-1", "b", "9-9/x", "b")},
+			[]string{"9-9/x", "9-9/x"},
+		},
+		{
+			"rebuilt twice",
+			[]string{pane("1-1", "a", "9-9/y", "a"), pane("1-1", "b", "9-9/x", "a")},
+			[]string{"9-9/x", "9-9/x"},
+		},
+	}
+	for _, tc := range cases {
+		panes, err := ParsePanes(strings.Join(tc.lines, "\n"))
+		if err != nil || len(panes) != len(tc.want) {
+			t.Fatalf("%s: got %+v, %v", tc.name, panes, err)
+		}
+		for i, p := range panes {
+			if p.Group != tc.want[i] {
+				t.Errorf("%s: %s is in %q, want %q", tc.name, p.SessionName, p.Group, tc.want[i])
+			}
+		}
 	}
 }
 
@@ -165,5 +208,58 @@ func TestFormatsKeepDollarsInTmux(t *testing.T) {
 	}
 	if got, _ := c.Run("show-options", "-gqv", "default-command"); got != `exec $SHELL \$HOME` {
 		t.Errorf("show-options default-command = %q", got)
+	}
+}
+
+func TestPanesFindsGroupsInTmux(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	c := Client{Name: fmt.Sprintf("tmuxresume-group-%d", os.Getpid())}
+	cmd := exec.Command("tmux", c.Args("-f", "/dev/null", "new-session", "-d", "-s", "main")...)
+	cmd.Env = append(os.Environ(), "SHELL=/bin/sh")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("start tmux: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _, _ = c.Run("kill-server") })
+	for _, args := range [][]string{
+		{"new-window", "-t", "=main:"},
+		{"new-session", "-d", "-t", "=main", "-s", "side"},
+		{"new-session", "-d", "-s", "solo"},
+	} {
+		if _, err := c.Run(args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, server, err := c.Server()
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := func() map[string]string {
+		t.Helper()
+		panes, err := c.Panes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, p := range panes {
+			if g, ok := got[p.SessionName]; ok && g != p.Group {
+				t.Errorf("%s has panes in %q and %q", p.SessionName, g, p.Group)
+			}
+			got[p.SessionName] = p.Group
+		}
+		return got
+	}
+	want := map[string]string{"main": server + "/main", "side": server + "/main", "solo": ""}
+	if got := groups(); !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+
+	if _, err := c.Run("set-option", "-t", "=side:", GroupOption, "1-1$/saved"); err != nil {
+		t.Fatal(err)
+	}
+	want["main"], want["side"] = "1-1$/saved", "1-1$/saved"
+	if got := groups(); !maps.Equal(got, want) {
+		t.Errorf("after rebuilding: got %v, want %v", got, want)
 	}
 }
