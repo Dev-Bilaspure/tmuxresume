@@ -388,15 +388,20 @@ func TestGroupedSessions(t *testing.T) {
 		}
 		t.Fatal("tmux server did not exit")
 	}
-	run := func(args ...string) string {
-		t.Helper()
+	execute := func(args ...string) (string, error) {
 		var out bytes.Buffer
 		root := newRoot(&app{in: strings.NewReader(""), out: &out, errOut: &out}, "test")
 		root.SetArgs(append([]string{"-L", sock}, args...))
-		if err := root.Execute(); err != nil {
-			t.Fatalf("%v: %v\n%s", args, err, out.String())
+		err := root.Execute()
+		return out.String(), err
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := execute(args...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
 		}
-		return out.String()
+		return out
 	}
 	windows := func(session string) []string {
 		return strings.Fields(tmux("list-windows", "-t", "="+session, "-F", "#{window_id}"))
@@ -477,6 +482,33 @@ func TestGroupedSessions(t *testing.T) {
 	run("resume", "side", "--detached")
 	run("resume", "main", "--detached")
 	grouped("side", "main")
+
+	killServer()
+	tmux("new-session", "-d", "-s", "boot", "-c", work)
+	var wg sync.WaitGroup
+	for _, name := range []string{"main", "side", "main", "side"} {
+		wg.Go(func() {
+			if out, err := execute("resume", name, "--detached"); err != nil {
+				t.Errorf("resume %s: %v\n%s", name, err, out)
+			}
+		})
+	}
+	wg.Wait()
+	grouped("main", "side")
+
+	killServer()
+	tmux("new-session", "-d", "-c", work)
+	var out bytes.Buffer
+	a := &app{in: strings.NewReader(""), out: &out, errOut: &out}
+	if err := a.setup(sock, ""); err != nil {
+		t.Fatal(err)
+	}
+	a.cfg.Restore.OnStart = true
+	a.restoreOnStart()
+	grouped("main", "side")
+	if got := strings.Fields(tmux("list-sessions", "-F", "#{session_name}")); !slices.Equal(got, []string{"main", "notes", "side"}) {
+		t.Errorf("after restoring on start: %v\n%s", got, out.String())
+	}
 }
 
 func TestPickerKey(t *testing.T) {
