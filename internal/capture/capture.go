@@ -53,6 +53,7 @@ func (c Capturer) Sessions(panes []tmux.Pane) []Session {
 				Session:  p.SessionName,
 				Origin:   p.Origin,
 				Instance: p.Server + p.SessionID,
+				Group:    p.Group,
 				Host:     c.Host,
 				SavedAt:  c.Now,
 			}})

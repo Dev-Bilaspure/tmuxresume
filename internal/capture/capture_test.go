@@ -166,7 +166,7 @@ func TestPrograms(t *testing.T) {
 
 func TestSessionsGroupsAndSorts(t *testing.T) {
 	other := pane(1, 0, 10, "zsh")
-	other.SessionID, other.SessionName = "$2", "dev"
+	other.SessionID, other.SessionName, other.Group = "$2", "dev", "1765340000-77/dev"
 	panes := []tmux.Pane{pane(2, 1, 10, "zsh"), pane(2, 0, 10, "zsh"), other, pane(1, 0, 10, "zsh")}
 
 	sessions := Capturer{Procs: procs(), Host: "mac"}.Sessions(panes)
@@ -184,8 +184,11 @@ func TestSessionsGroupsAndSorts(t *testing.T) {
 	if !slices.Equal(order, []int{1, 0, 2, 0, 1}) {
 		t.Errorf("order = %v", order)
 	}
-	if s.Host != "mac" || s.Version != snapshot.Version || s.Instance != "1765340000-77$1" {
+	if s.Host != "mac" || s.Version != snapshot.Version || s.Instance != "1765340000-77$1" || s.Group != "" {
 		t.Errorf("metadata not set: %+v", s)
+	}
+	if g := sessions[1].Snapshot.Group; g != "1765340000-77/dev" {
+		t.Errorf("group = %q", g)
 	}
 	if w := s.Windows[1]; w.ID != "@2" || w.Panes[0].ID != "%20" || w.Panes[1].ID != "%21" {
 		t.Errorf("ids not recorded: %+v", w)
