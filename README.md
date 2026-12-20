@@ -146,7 +146,9 @@ session you've already started using is never touched.
 | Anything else: `npm run dev`, `ssh`, … | the command line | typed at the prompt, not run; press Enter |
 
 Every window comes back at its original index and name, every pane in its
-original directory and layout.
+original directory and layout. Grouped sessions (`tmux new-session -t`) come
+back as a group: their shared windows are rebuilt once, and each session shows
+the window it had open.
 
 Viewers that are started again are `vi`, `vim`, `nvim`, `view`, `nano`, `hx`,
 `less`, `more`, `man`, `tail`, `top`, `htop`, `btop`, `tig` and `lazygit`, unless
