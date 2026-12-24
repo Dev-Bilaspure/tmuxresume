@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"slices"
 	"time"
 )
 
@@ -104,6 +105,11 @@ func (s Snapshot) Panes() []Pane {
 		panes = append(panes, w.Panes...)
 	}
 	return panes
+}
+
+// Linked reports whether s has a window linked into other sessions.
+func (s Snapshot) Linked() bool {
+	return slices.ContainsFunc(s.Windows, func(w Window) bool { return w.Link != "" })
 }
 
 func (s Snapshot) Count(kind Kind) int {

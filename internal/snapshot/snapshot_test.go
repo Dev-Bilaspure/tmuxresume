@@ -43,6 +43,17 @@ func TestCount(t *testing.T) {
 	}
 }
 
+func TestLinked(t *testing.T) {
+	s := sample()
+	if s.Linked() {
+		t.Error("a snapshot without links reads as linked")
+	}
+	s.Windows[1].Link = "1765000000-7/@2"
+	if !s.Linked() {
+		t.Error("a snapshot with a linked window doesn't read as linked")
+	}
+}
+
 func TestLoses(t *testing.T) {
 	base := sample()
 
