@@ -3,6 +3,7 @@ package restore
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -190,6 +191,102 @@ func TestRestoreMarksTheGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.has(t, "set-option -t '=schema:' @tmuxresume-group 1765000000-7/schema")
+}
+
+func TestRestoreMarksLinkedWindows(t *testing.T) {
+	snap := schema()
+	snap.Windows[0].Link, snap.Windows[1].Link = "1765000000-7/@1", "1765000000-7/@1"
+	snap.Windows[1].Index = 4
+	links := map[string]string{"other": "@9"}
+	r := &fakeRunner{base: "1"}
+	if err := Restore(r, snap, Options{Agents: claude(t, true), DirExists: exists, Links: links}); err != nil {
+		t.Fatal(err)
+	}
+	r.has(t,
+		"set-option -w -t %1 @tmuxresume-link 1765000000-7/@1",
+		"link-window -d -s '=schema:1' -t '=schema:4'",
+	)
+	if want := map[string]string{"other": "@9", "1765000000-7/@1": "=schema:1"}; !maps.Equal(links, want) {
+		t.Errorf("links = %v, want %v", links, want)
+	}
+}
+
+func TestRestoreLinksRunningWindows(t *testing.T) {
+	snap := schema()
+	snap.Windows[1].Link = "1765000000-7/@2"
+	r := &fakeRunner{base: "1"}
+	opts := Options{Agents: claude(t, true), DirExists: exists, Links: map[string]string{"1765000000-7/@2": "@7"}}
+	if err := Restore(r, snap, opts); err != nil {
+		t.Fatal(err)
+	}
+	r.has(t, "link-window -d -s @7 -t '=schema:2'", "select-window -t '=schema:2'")
+	for _, c := range r.calls {
+		if strings.HasPrefix(c, "new-window") || strings.Contains(c, "npm") {
+			t.Errorf("rebuilt the linked window: %q", c)
+		}
+	}
+}
+
+func TestRestoreLinksARunningFirstWindow(t *testing.T) {
+	cases := []struct {
+		placeholder string
+		want        []string
+	}{
+		{"0", []string{
+			"new-session -d -s schema -x 200 -y 50 -P -F '#{window_index}'",
+			"set-option -t '=schema:' @tmuxresume-origin 1765000000",
+			"link-window -d -k -s @7 -t '=schema:1'",
+			"kill-window -t '=schema:0'",
+		}},
+		{"1", []string{
+			"new-session -d -s schema -x 200 -y 50 -P -F '#{window_index}'",
+			"set-option -t '=schema:' @tmuxresume-origin 1765000000",
+			"link-window -d -k -s @7 -t '=schema:1'",
+		}},
+	}
+	for _, tc := range cases {
+		snap := schema()
+		snap.Windows[0].Link = "1765000000-7/@1"
+		r := &fakeRunner{replies: map[string][]string{"new-session": {tc.placeholder}}}
+		opts := Options{Agents: claude(t, true), DirExists: exists, Links: map[string]string{"1765000000-7/@1": "@7"}}
+		if err := Restore(r, snap, opts); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.calls[:len(tc.want)]; !slices.Equal(got, tc.want) {
+			t.Errorf("placeholder at %s: calls:\n%s\nwant:\n%s", tc.placeholder, strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+		}
+		r.has(t, "select-window -t '=schema:2'")
+		for _, c := range r.calls {
+			if strings.Contains(c, "claude") {
+				t.Errorf("resumed the linked window's agent again: %q", c)
+			}
+		}
+	}
+}
+
+func TestRestoreCleansUpWhenLinkingFails(t *testing.T) {
+	snap := schema()
+	snap.Windows[1].Link = "1765000000-7/@2"
+	r := &fakeRunner{base: "1", failOn: "link-window"}
+	if err := Restore(r, snap, Options{DirExists: exists, Links: map[string]string{"1765000000-7/@2": "@7"}}); err == nil {
+		t.Fatal("expected error")
+	}
+	if last := r.calls[len(r.calls)-1]; last != "kill-session -t '=schema'" {
+		t.Errorf("last call = %q", last)
+	}
+}
+
+func TestRestoreKeepsLinksWhenItFails(t *testing.T) {
+	snap := schema()
+	snap.Windows[0].Link = "1765000000-7/@1"
+	links := map[string]string{}
+	r := &fakeRunner{base: "1", failOn: "new-window"}
+	if err := Restore(r, snap, Options{DirExists: exists, Links: links}); err == nil {
+		t.Fatal("expected error")
+	}
+	if len(links) != 0 {
+		t.Errorf("links = %v from a session that was removed", links)
+	}
 }
 
 func TestJoin(t *testing.T) {

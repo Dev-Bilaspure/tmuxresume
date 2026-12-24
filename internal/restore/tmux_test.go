@@ -226,6 +226,83 @@ func TestGroupRoundTrip(t *testing.T) {
 	}
 }
 
+func TestLinkRoundTrip(t *testing.T) {
+	c := startServer(t)
+	work := dir(t)
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := c.Run(args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	run("new-session", "-d", "-s", "main", "-x", "160", "-y", "40", "-n", "code", "-c", work)
+	run("split-window", "-h", "-t", "=main:0", "-c", work)
+	run("new-window", "-t", "=main:1", "-n", "logs", "-c", work, "sleep 300")
+	run("new-session", "-d", "-s", "solo", "-c", work)
+	run("link-window", "-s", "=main:1", "-t", "=solo:3")
+	run("link-window", "-s", "=main:0", "-t", "=solo:5")
+	run("kill-window", "-t", "=solo:0")
+	run("select-window", "-t", "=solo:5")
+	waitFor(t, func() (bool, string) {
+		p := snapshotOf(t, c, "main", nil).Windows[1].Panes[0].Program
+		return p.Kind == snapshot.Command, fmt.Sprintf("%+v", p)
+	})
+	main, solo := snapshotOf(t, c, "main", nil), snapshotOf(t, c, "solo", nil)
+	if l := main.Windows[1].Link; l == "" || solo.Windows[0].Link != l || solo.Windows[1].Link != main.Windows[0].Link {
+		t.Fatalf("links: main %+v, solo %+v", main.Windows, solo.Windows)
+	}
+	run("kill-session", "-t", "=main")
+	run("kill-session", "-t", "=solo")
+
+	if err := Restore(c, main, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	panes, err := c.Panes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	links := map[string]string{}
+	for _, p := range panes {
+		links[p.Link] = p.WindowID
+	}
+	if err := Restore(c, solo, Options{Links: links}); err != nil {
+		t.Fatal(err)
+	}
+
+	windows := func(session string) string {
+		return run("list-windows", "-t", "="+session, "-F", "#{window_index} #{window_id} #{window_active}")
+	}
+	mainWindows, soloWindows := strings.Split(windows("main"), "\n"), strings.Split(windows("solo"), "\n")
+	id := func(w string) string { return strings.Fields(w)[1] }
+	if len(mainWindows) != 2 || len(soloWindows) != 2 {
+		t.Fatalf("main has %q, solo has %q", mainWindows, soloWindows)
+	}
+	if id(soloWindows[0]) != id(mainWindows[1]) || id(soloWindows[1]) != id(mainWindows[0]) {
+		t.Errorf("solo's windows %q aren't main's %q", soloWindows, mainWindows)
+	}
+	if !strings.HasPrefix(soloWindows[0], "3 ") || soloWindows[1] != "5 "+id(mainWindows[0])+" 1" {
+		t.Errorf("solo's windows = %q, want 3 and 5, with 5 current", soloWindows)
+	}
+	all := strings.Fields(run("list-panes", "-a", "-F", "#{pane_id}"))
+	slices.Sort(all)
+	if all = slices.Compact(all); len(all) != 4 {
+		t.Errorf("panes %q are running, want the boot session's and three", all)
+	}
+	waitFor(t, func() (bool, string) {
+		logs := run("capture-pane", "-p", "-J", "-t", "=main:1")
+		return strings.Count(logs, "sleep 300") == 1, logs
+	})
+	again := snapshotOf(t, c, "solo", nil)
+	if geometry(again.Windows[1].Layout) != geometry(main.Windows[0].Layout) {
+		t.Errorf("layout = %s, want %s", again.Windows[1].Layout, main.Windows[0].Layout)
+	}
+	if again.Windows[0].Link != main.Windows[1].Link || again.Windows[1].Link != main.Windows[0].Link {
+		t.Errorf("links after the restore: %+v, want main's %+v", again.Windows, main.Windows)
+	}
+}
+
 var (
 	paneIDs     = regexp.MustCompile(`(\d+x\d+,\d+,\d+),\d+`)
 	jsonPaneIDs = regexp.MustCompile(`,"I":"%\d+"`)
