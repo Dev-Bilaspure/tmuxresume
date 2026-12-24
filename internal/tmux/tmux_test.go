@@ -127,6 +127,11 @@ func TestParsePanesFindsLinks(t *testing.T) {
 			[]string{pane("a", "", "@1", "1", "9-9/@7"), pane("b", "", "@1", "2", "9-9/@7"), pane("b", "", "@2", "3", "")},
 			[]link{{"9-9/@7", true}, {"9-9/@7", true}, {"1-1/@2", false}},
 		},
+		{
+			"rebuilt and not linked yet",
+			[]string{pane("a", "", "@1", "1", "9-9/@7")},
+			[]link{{"9-9/@7", true}},
+		},
 	}
 	for _, tc := range cases {
 		panes, err := ParsePanes(strings.Join(tc.lines, "\n"))

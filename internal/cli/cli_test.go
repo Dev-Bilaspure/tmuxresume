@@ -526,6 +526,9 @@ func TestLinkedWindows(t *testing.T) {
 	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	t.Setenv("SHELL", "/bin/sh")
+	if err := os.WriteFile(filepath.Join(state, "config.toml"), []byte("[restore]\nrun = [\"sleep *\"]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	sock := fmt.Sprintf("tmuxresume-link-%d", os.Getpid())
 	work, _ := filepath.EvalSymlinks(t.TempDir())
@@ -661,6 +664,16 @@ func TestLinkedWindows(t *testing.T) {
 		})
 	}
 	wg.Wait()
+	linked(1)
+
+	killServer()
+	tmux("new-session", "-d", "-s", "boot", "-c", work)
+	run("resume", "main", "--detached")
+	tmux("kill-session", "-t", "=boot")
+	run("save")
+	killServer()
+	tmux("new-session", "-d", "-s", "boot", "-c", work)
+	run("resume", "--all")
 	linked(1)
 
 	killServer()

@@ -244,7 +244,8 @@ type Pane struct {
 	WindowID string
 	// Link identifies the window across the sessions it is linked into and
 	// across restores. Linked reports whether it is in more than one
-	// session, counting a session group as one. See ParsePanes.
+	// session, counting a session group as one, or was rebuilt as a linked
+	// window, whose other sessions may not be back yet. See ParsePanes.
 	Link         string
 	Linked       bool
 	WindowIndex  int
@@ -358,6 +359,7 @@ func resolveGroups(panes []Pane) {
 func resolveLinks(panes []Pane) {
 	places := map[string]map[string]bool{}
 	for i, p := range panes {
+		panes[i].Linked = p.Link != ""
 		panes[i].Link = cmp.Or(p.Link, p.Server+"/"+p.WindowID)
 		if places[p.WindowID] == nil {
 			places[p.WindowID] = map[string]bool{}
@@ -365,7 +367,7 @@ func resolveLinks(panes []Pane) {
 		places[p.WindowID][cmp.Or(p.Group, p.SessionID)+":"+strconv.Itoa(p.WindowIndex)] = true
 	}
 	for i, p := range panes {
-		panes[i].Linked = len(places[p.WindowID]) > 1
+		panes[i].Linked = p.Linked || len(places[p.WindowID]) > 1
 	}
 }
 
