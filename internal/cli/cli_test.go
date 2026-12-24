@@ -516,6 +516,168 @@ func TestGroupedSessions(t *testing.T) {
 	}
 }
 
+func TestLinkedWindows(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	state := t.TempDir()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUXRESUME_HOME", state)
+	t.Setenv("TMUXRESUME_CONFIG", filepath.Join(state, "config.toml"))
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("SHELL", "/bin/sh")
+
+	sock := fmt.Sprintf("tmuxresume-link-%d", os.Getpid())
+	work, _ := filepath.EvalSymlinks(t.TempDir())
+	tmux := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("tmux", append([]string{"-L", sock, "-f", "/dev/null"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
+	killServer := func() {
+		t.Helper()
+		tmux("kill-server")
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			out, _ := exec.Command("tmux", "-L", sock, "list-sessions").CombinedOutput()
+			if strings.Contains(string(out), "no server running") {
+				return
+			}
+		}
+		t.Fatal("tmux server did not exit")
+	}
+	execute := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		root := newRoot(&app{in: strings.NewReader(""), out: &out, errOut: &out}, "test")
+		root.SetArgs(append([]string{"-L", sock}, args...))
+		err := root.Execute()
+		return out.String(), err
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := execute(args...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		return out
+	}
+	id := func(target string) string {
+		return tmux("display-message", "-p", "-t", target, "#{window_id}")
+	}
+	linked := func(typed int) {
+		t.Helper()
+		if id("=solo:4") != id("=main:1") || id("=view:2") != id("=main:0") {
+			t.Errorf("solo:4 is %s and view:2 is %s, main has %s and %s", id("=solo:4"), id("=view:2"), id("=main:0"), id("=main:1"))
+		}
+		if side, main := tmux("list-windows", "-t", "=side", "-F", "#{window_id}"), tmux("list-windows", "-t", "=main", "-F", "#{window_id}"); side != main {
+			t.Errorf("side has %q, main has %q", side, main)
+		}
+		if got := tmux("list-windows", "-t", "=view", "-F", "#{window_index}:#{window_active}"); got != "2:1" {
+			t.Errorf("view has windows %q", got)
+		}
+		if id("=solo:0") == id("=main:0") || id("=solo:0") == id("=main:1") {
+			t.Error("solo's own window is shared")
+		}
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			got := strings.Count(tmux("capture-pane", "-p", "-J", "-t", "=main:1"), "sleep 300")
+			if got == typed {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("sleep 300 was typed %d times, want %d", got, typed)
+				break
+			}
+		}
+	}
+
+	tmux("new-session", "-d", "-s", "main", "-n", "code", "-c", work)
+	tmux("new-window", "-t", "=main:1", "-n", "logs", "-c", work, "sleep 300")
+	tmux("new-session", "-d", "-t", "=main", "-s", "side")
+	tmux("new-session", "-d", "-s", "solo", "-n", "notes", "-c", work)
+	tmux("link-window", "-s", "=main:1", "-t", "=solo:4")
+	tmux("new-session", "-d", "-s", "view", "-c", work)
+	tmux("link-window", "-s", "=main:0", "-t", "=view:2")
+	tmux("kill-window", "-t", "=view:0")
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		run("save")
+		if strings.Contains(run("show", "solo"), "command  sleep 300") {
+			break
+		}
+	}
+
+	tmux("kill-session", "-t", "=solo")
+	tmux("kill-session", "-t", "=view")
+	run("resume", "solo", "--detached")
+	run("resume", "view", "--detached")
+	linked(0)
+
+	run("save")
+	history, err := store.Store{Dir: filepath.Join(state, sock)}.History("solo")
+	if err != nil || len(history) == 0 {
+		t.Fatalf("history: %v, %v", history, err)
+	}
+	run("resume", "solo", "--snapshot", history[0].ID, "--as", "older", "--detached")
+	if id("=older:4") == id("=main:1") || tmux("display-message", "-p", "-t", "=older:4", "#{@tmuxresume-link}") != "" {
+		t.Error("an older snapshot shares a window with main")
+	}
+	tmux("kill-session", "-t", "=older")
+	killServer()
+
+	tmux("new-session", "-d", "-s", "boot", "-c", work)
+	dry := run("resume", "--all", "--dry-run")
+	for _, want := range []string{
+		"link-window -d -s '=main:1' -t '=solo:4'",
+		"link-window -d -k -s '=main:0' -t '=view:2'",
+		"kill-window -t '=view:0'",
+	} {
+		if !strings.Contains(dry, want) {
+			t.Errorf("dry run doesn't %s:\n%s", want, dry)
+		}
+	}
+	if n := strings.Count(dry, "sleep 300"); n != 1 {
+		t.Errorf("dry run types sleep 300 %d times:\n%s", n, dry)
+	}
+	run("resume", "--all")
+	linked(1)
+
+	killServer()
+	tmux("new-session", "-d", "-s", "boot", "-c", work)
+	for _, name := range []string{"view", "solo", "side", "main"} {
+		run("resume", name, "--detached")
+	}
+	linked(1)
+
+	killServer()
+	tmux("new-session", "-d", "-s", "boot", "-c", work)
+	var wg sync.WaitGroup
+	for _, name := range []string{"view", "solo", "main", "side", "solo", "view"} {
+		wg.Go(func() {
+			if out, err := execute("resume", name, "--detached"); err != nil {
+				t.Errorf("resume %s: %v\n%s", name, err, out)
+			}
+		})
+	}
+	wg.Wait()
+	linked(1)
+
+	killServer()
+	tmux("new-session", "-d", "-c", work)
+	var out bytes.Buffer
+	a := &app{in: strings.NewReader(""), out: &out, errOut: &out}
+	if err := a.setup(sock, ""); err != nil {
+		t.Fatal(err)
+	}
+	a.cfg.Restore.OnStart = true
+	a.restoreOnStart()
+	linked(1)
+	if got := strings.Fields(tmux("list-sessions", "-F", "#{session_name}")); !slices.Equal(got, []string{"main", "side", "solo", "view"}) {
+		t.Errorf("after restoring on start: %v\n%s", got, out.String())
+	}
+}
+
 func TestPickerKey(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not installed")
