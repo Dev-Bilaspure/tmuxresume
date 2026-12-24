@@ -96,6 +96,9 @@ func (w *Watcher) Tick(now time.Time) error {
 			continue
 		}
 		s := w.session(name)
+		if s.committed != nil {
+			c.Snapshot = c.Snapshot.KeepLinks(*s.committed)
+		}
 		if s.observed == nil || !s.observed.Equal(c.Snapshot) {
 			s.observed, s.since = &c.Snapshot, now
 		}

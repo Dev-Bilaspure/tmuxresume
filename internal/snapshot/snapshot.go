@@ -112,6 +112,26 @@ func (s Snapshot) Linked() bool {
 	return slices.ContainsFunc(s.Windows, func(w Window) bool { return w.Link != "" })
 }
 
+// KeepLinks returns s with the links that windows still open had in prev, an
+// earlier snapshot of the same running session. A window stays linked when
+// the other sessions it was in close, since they may come back.
+func (s Snapshot) KeepLinks(prev Snapshot) Snapshot {
+	if s.Instance == "" || s.Instance != prev.Instance {
+		return s
+	}
+	links := map[string]string{}
+	for _, w := range prev.Windows {
+		if w.ID != "" && w.Link != "" {
+			links[w.ID] = w.Link
+		}
+	}
+	s.Windows = slices.Clone(s.Windows)
+	for i, w := range s.Windows {
+		s.Windows[i].Link = cmp.Or(w.Link, links[w.ID])
+	}
+	return s
+}
+
 func (s Snapshot) Count(kind Kind) int {
 	n := 0
 	for _, p := range s.Panes() {

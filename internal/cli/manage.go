@@ -45,9 +45,13 @@ func (a *app) save(names []string) error {
 			fmt.Fprintf(a.out, "Skipped %s: it is being restored.\n", s.Session)
 			continue
 		}
-		if old, err := a.store.Load(s.Session); len(names) == 0 && err == nil && !old.SameOrigin(s.Origin) && old.Loses(s) {
+		old, err := a.store.Load(s.Session)
+		if len(names) == 0 && err == nil && !old.SameOrigin(s.Origin) && old.Loses(s) {
 			fmt.Fprintf(a.out, "Kept the saved %s: the running one is a new, smaller session. Name it to save it anyway.\n", s.Session)
 			continue
+		}
+		if err == nil {
+			s = s.KeepLinks(old)
 		}
 		if err := a.store.Save(s, a.cfg.Watch.History); err != nil {
 			return err

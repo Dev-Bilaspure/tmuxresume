@@ -627,6 +627,9 @@ func TestLinkedWindows(t *testing.T) {
 		t.Error("an older snapshot shares a window with main")
 	}
 	tmux("kill-session", "-t", "=older")
+	tmux("kill-session", "-t", "=solo")
+	tmux("kill-session", "-t", "=view")
+	run("save")
 	killServer()
 
 	tmux("new-session", "-d", "-s", "boot", "-c", work)

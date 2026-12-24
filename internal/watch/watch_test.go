@@ -198,6 +198,22 @@ func TestGainsSaveImmediately(t *testing.T) {
 	}
 }
 
+func TestLinkOutlivesTheOtherSessions(t *testing.T) {
+	linked := snap("dev", "a", "b")
+	linked.Instance, linked.Windows[1].ID, linked.Windows[1].Link = "1-1$1", "@2", "1-1/@2"
+	st := &memStore{snaps: map[string]snapshot.Snapshot{"dev": linked}}
+	tm := &fakeTmux{}
+	w := newWatcher(st, tm)
+
+	alone := snap("dev", "a", "b")
+	alone.Instance, alone.Windows[1].ID = "1-1$1", "@2"
+	tm.set("$1", alone)
+	_ = w.Tick(time.Now())
+	if st.saves != 0 || st.snaps["dev"].Windows[1].Link != "1-1/@2" {
+		t.Errorf("the link was dropped: %d saves, %+v", st.saves, st.snaps["dev"].Windows)
+	}
+}
+
 func TestUntrackedSessionsAreIgnored(t *testing.T) {
 	st := &memStore{snaps: map[string]snapshot.Snapshot{}}
 	tm := &fakeTmux{}
