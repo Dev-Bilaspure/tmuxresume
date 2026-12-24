@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Restores grouped sessions end to end with the real binary and watcher, in
-# Docker against older and newer tmux.
+# Restores grouped sessions and linked windows end to end with the real binary
+# and watcher, in Docker against older and newer tmux.
 #
 #   test/shared/run.sh                   every image below
 #   test/shared/run.sh debian:bullseye   one of them

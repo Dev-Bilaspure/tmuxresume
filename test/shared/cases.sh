@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Runs inside the container: builds grouped sessions in all the shapes they
-# come in, saves them, restarts tmux and checks every group comes back once,
-# with each session showing its own window and every program and conversation
-# started once.
+# Runs inside the container: builds grouped sessions and linked windows in all
+# the shapes they come in, saves them, restarts tmux and checks every shared
+# window comes back once, in each session it was in, with each session showing
+# its own window and every program and conversation started once.
 set -u
 export SHELL=/bin/sh TMUX=
 W=$HOME/work; mkdir -p "$W"
@@ -45,6 +45,8 @@ wins() { t list-windows -t "=$1" -F '#{window_id}' 2>/dev/null | tr '\n' ' '; }
 same() { [ -n "$(wins "$1")" ] && eq "$(wins "$1")" "$(wins "$2")"; }
 apart() { local a b; a=$(wins "$1"); for b in $(wins "$2"); do case " $a " in *" $b "*) echo "        $1 and $2 share $b"; return 1 ;; esac; done; }
 cur() { eq "$(t display-message -p -t "=$1:" '#{window_name}')" "$2"; }
+wid() { t display-message -p -t "=$1" '#{window_id}' 2>/dev/null; }
+linked() { [ -n "$(wid "$1")" ] && eq "$(wid "$1")" "$(wid "$2")"; }
 sessions() { eq "$(t list-sessions -F '#{session_name}' | tr '\n' ' ')" "$1"; }
 groups() { eq "$(t list-sessions -F '#{?session_grouped,#{session_group},-}' | grep -v '^-$' | sort -u | wc -l | tr -d ' ')" "$1"; }
 panes() { eq "$(t list-panes -a -F '#{pane_id}' | sort -u | wc -l | tr -d ' ')" "$1"; }
@@ -219,6 +221,59 @@ for S in sa sb; do R resume --all >/dev/null 2>&1; done
 for S in sa sb; do check "$S: one group" eval 'same main side && groups 1 && cur side logs'; check "$S: tail runs once" running "$(log "$S")" 1; done
 for S in sa sb; do stop_server; done
 S=e2e
+
+echo "== linked windows"
+link_up() {
+	t new-session -d -s main -n code -c "$W"; win main logs "$(tailw k)"; win main agent "claude --resume $ID1"
+	join main side; pick side logs
+	t new-session -d -s other -n o -c "$W"
+	t link-window -s =main:logs -t =other:5
+	t link-window -s =main:agent -t =other:6
+	t link-window -s =main:logs -t =main:7
+	t new-session -d -s view -c "$W"
+	t link-window -s =main:code -t =view:2
+	t kill-window -t =view:0
+	pick other 6
+}
+linked_ok() {
+	check "other:5 and main:7 are main's logs" eval 'linked other:5 main:1 && linked main:7 main:1'
+	check "other:6 is main's agent" linked other:6 main:2
+	check "view has only main's code" eval 'linked view:2 main:0 && eq "$(t list-windows -t =view -F "#I")" 2'
+	check "side shares main's windows" same main side
+	check "other's own window stays apart" eval '[ -n "$(wid other:0)" ] && ! wins main | grep -qwF -- "$(wid other:0)"'
+	check "current windows" eq "$(t display-message -p -t =side: '#W') $(t display-message -p -t =other: '#W')" "logs agent"
+	check "one set of panes" panes "$1"
+	check "tail runs once" running "$(log k)" 1
+	check "conversation resumed once" running "claude --resume $ID1" 1
+}
+fresh
+link_up
+R save >/dev/null
+reboot
+dry=$(R resume --all --dry-run)
+check "dry run links 4 windows" eq "$(grep -c 'link-window' <<<"$dry")" 4
+R resume --all >/dev/null 2>&1
+linked_ok 5
+
+echo "== linked windows resumed one at a time, out of order"
+reboot
+for s in view other side main; do R resume "$s" -d >/dev/null; done
+linked_ok 5
+
+echo "== linked windows the watcher saved after the other sessions closed"
+fresh
+printf '[watch]\ninterval = "1s"\ngrace = "2s"\n[restore]\non_start = true\n' >"$TMUXRESUME_CONFIG"
+echo 'run-shell -b "tmuxresume -S #{socket_path} watch"' >"$HOME/.tmux.conf"
+link_up
+sleep 3
+t kill-session -t =other; t kill-session -t =view
+sleep 4
+check "main is still saved with its links" eq "$(grep -o '"link"' "$HOME/state/$S/sessions/main/current.json" | wc -l | tr -d ' ')" 4
+stop_server
+t new-session -d -c "$W"
+for _ in $(seq 100); do [ "$(t list-sessions -F '#S' | tr '\n' ' ')" = "main other side view " ] && break; sleep 0.1; done
+check "restored on start" sessions "main other side view "
+linked_ok 4
 
 echo "== a window linked into another session"
 fresh
