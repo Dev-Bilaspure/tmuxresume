@@ -3,6 +3,7 @@ package snapshot
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -40,6 +41,55 @@ func TestCount(t *testing.T) {
 	s := sample()
 	if s.Count(Agent) != 1 || s.Count(Shell) != 1 || s.Count(Command) != 1 || len(s.Panes()) != 3 {
 		t.Error("unexpected counts")
+	}
+}
+
+func TestLinked(t *testing.T) {
+	s := sample()
+	if s.Linked() {
+		t.Error("a snapshot without links reads as linked")
+	}
+	s.Windows[1].Link = "1765000000-7/@2"
+	if !s.Linked() {
+		t.Error("a snapshot with a linked window doesn't read as linked")
+	}
+}
+
+func TestKeepLinks(t *testing.T) {
+	prev := sample()
+	prev.Instance = "1-1$0"
+	prev.Windows[0].ID, prev.Windows[0].Link = "@1", "1-1/@1"
+	prev.Windows[1].ID = "@2"
+	link := func(s Snapshot) []string {
+		var links []string
+		for _, w := range s.Windows {
+			links = append(links, w.Link)
+		}
+		return links
+	}
+	cases := []struct {
+		name string
+		next func(s *Snapshot)
+		want []string
+	}{
+		{"same windows", func(*Snapshot) {}, []string{"1-1/@1", ""}},
+		{"linked now", func(s *Snapshot) { s.Windows[1].Link = "1-1/@2" }, []string{"1-1/@1", "1-1/@2"}},
+		{"window closed", func(s *Snapshot) { s.Windows = s.Windows[1:] }, []string{""}},
+		{"other window at the index", func(s *Snapshot) { s.Windows[0].ID = "@3" }, []string{"", ""}},
+		{"another run of the session", func(s *Snapshot) { s.Instance = "1-1$5" }, []string{"", ""}},
+	}
+	for _, tc := range cases {
+		next := sample()
+		next.Instance = "1-1$0"
+		next.Windows[0].ID, next.Windows[1].ID = "@1", "@2"
+		tc.next(&next)
+		got := next.KeepLinks(prev)
+		if !slices.Equal(link(got), tc.want) {
+			t.Errorf("%s: links %q, want %q", tc.name, link(got), tc.want)
+		}
+		if tc.name == "same windows" && next.Windows[0].Link != "" {
+			t.Error("KeepLinks changed the snapshot it was given")
+		}
 	}
 }
 

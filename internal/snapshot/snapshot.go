@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"slices"
 	"time"
 )
 
@@ -32,7 +33,10 @@ type Window struct {
 	Layout     string `json:"layout"`
 	Active     bool   `json:"active,omitempty"`
 	Zoomed     bool   `json:"zoomed,omitempty"`
-	Panes      []Pane `json:"panes"`
+	// Link identifies a window linked into more than one session, which
+	// each of their snapshots lists.
+	Link  string `json:"link,omitempty"`
+	Panes []Pane `json:"panes"`
 }
 
 type Pane struct {
@@ -101,6 +105,31 @@ func (s Snapshot) Panes() []Pane {
 		panes = append(panes, w.Panes...)
 	}
 	return panes
+}
+
+// Linked reports whether s has a window linked into other sessions.
+func (s Snapshot) Linked() bool {
+	return slices.ContainsFunc(s.Windows, func(w Window) bool { return w.Link != "" })
+}
+
+// KeepLinks returns s with the links that windows still open had in prev, an
+// earlier snapshot of the same running session. A window stays linked when
+// the other sessions it was in close, since they may come back.
+func (s Snapshot) KeepLinks(prev Snapshot) Snapshot {
+	if s.Instance == "" || s.Instance != prev.Instance {
+		return s
+	}
+	links := map[string]string{}
+	for _, w := range prev.Windows {
+		if w.ID != "" && w.Link != "" {
+			links[w.ID] = w.Link
+		}
+	}
+	s.Windows = slices.Clone(s.Windows)
+	for i, w := range s.Windows {
+		s.Windows[i].Link = cmp.Or(w.Link, links[w.ID])
+	}
+	return s
 }
 
 func (s Snapshot) Count(kind Kind) int {

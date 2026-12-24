@@ -2,7 +2,8 @@
 # Runs inside the container: builds a session of Claude Code panes, saves it,
 # kills everything as a reboot would, resumes it and checks each pane came
 # back on the right conversation, including after /clear and /rename, and that
-# a session grouped with it comes back without starting them again.
+# a session grouped with it, and one with a window linked from it, come back
+# without starting them again.
 set -euo pipefail
 
 python3 /lab/fake_model.py &
@@ -68,9 +69,11 @@ enter =work:renamed "/rename auth work"
 wait_for =work:fresh "shift+tab"
 t new-session -d -t =work -s side
 t select-window -t =side:renamed
+t new-session -d -s peek -c ~/notes
+t link-window -s =work:alpha -t =peek:3
 sleep 2
 
-tmuxresume -L e2e save work side
+tmuxresume -L e2e save work side peek
 saved=$(tmuxresume -L e2e show work)
 echo "$saved"
 grep -q "auth work" <<<"$saved" || { echo "FAIL: the rename wasn't saved"; exit 1; }
@@ -99,6 +102,11 @@ if [ "$(t list-windows -t =side -F '#{window_id}')" != "$(t list-windows -t =wor
 	exit 1
 fi
 [ "$(t display-message -p -t =side: '#{window_name}')" = renamed ] || { echo "FAIL: side lost its current window"; exit 1; }
+tmuxresume -L e2e resume peek -d
+if [ "$(t display-message -p -t =peek:3 '#{window_id}')" != "$(t display-message -p -t =work:alpha '#{window_id}')" ]; then
+	echo "FAIL: peek didn't get work's alpha window back"
+	exit 1
+fi
 panes=$(t list-panes -a -F '#{pane_id}' | sort -u | wc -l)
-[ "$panes" -eq 5 ] || { echo "FAIL: $panes panes running, want 5"; exit 1; }
+[ "$panes" -eq 6 ] || { echo "FAIL: $panes panes running, want 6"; exit 1; }
 echo PASS

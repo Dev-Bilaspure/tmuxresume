@@ -51,9 +51,9 @@ Changes to how tmuxresume finds or resumes coding agents have an extra check.
 real Claude Code, Codex and OpenCode CLIs in Docker against a fake model, so
 they need no account or API key. Support for an agent only goes in once it has
 been checked against the real CLI like this. `test/completion/run.sh` checks
-shell completion the same way, and `test/groups/run.sh` restores grouped
-sessions in every shape with the real binary and watcher, against tmux 3.0 to
-3.4.
+shell completion the same way, and `test/shared/run.sh` restores grouped
+sessions and linked windows in every shape with the real binary and watcher,
+against tmux 3.0 to 3.4.
 
 ## Pull requests
 

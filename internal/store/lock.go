@@ -53,6 +53,12 @@ func (s Store) LockGroup(id string, timeout time.Duration) (*Lock, error) {
 	return wait(filepath.Join(s.Dir, "restoring", "groups", url.PathEscape(id)+".lock"), timeout)
 }
 
+// LockLinks makes restores of sessions with linked windows take turns, so
+// each window is built by one of them and linked by the rest.
+func (s Store) LockLinks(timeout time.Duration) (*Lock, error) {
+	return wait(filepath.Join(s.Dir, "links.lock"), timeout)
+}
+
 func wait(path string, timeout time.Duration) (*Lock, error) {
 	deadline := time.Now().Add(timeout)
 	for {

@@ -15,7 +15,7 @@ import (
 func line(f ...string) string { return strings.Join(f, Sep) }
 
 func TestParsePanes(t *testing.T) {
-	out := line("1765340000-77", "$0", "work space", "", "1765350000", "", "", "@2", "1", "editor", "on", "c3a,200x50,0,0,1", "1", "0", "1765350100", "%3", "0", "1", "4242", "/home/me/my repo", "zsh", "claude | repo", "4", "7", "120", "1") + "\n"
+	out := line("1765340000-77", "$0", "work space", "", "1765350000", "", "", "@2", "", "1", "editor", "on", "c3a,200x50,0,0,1", "1", "0", "1765350100", "%3", "0", "1", "4242", "/home/me/my repo", "zsh", "claude | repo", "4", "7", "120", "1") + "\n"
 	panes, err := ParsePanes(out)
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +30,7 @@ func TestParsePanes(t *testing.T) {
 }
 
 func TestParsePanesKeepsRestoredOrigin(t *testing.T) {
-	out := line("1-1", "$4", "work", "1765000000", "1765350000", "", "", "@0", "0", "zsh", "on", "l", "1", "0", "1", "%9", "0", "1", "77", "/", "zsh", "host", "0", "0", "0", "0")
+	out := line("1-1", "$4", "work", "1765000000", "1765350000", "", "", "@0", "", "0", "zsh", "on", "l", "1", "0", "1", "%9", "0", "1", "77", "/", "zsh", "host", "0", "0", "0", "0")
 	panes, err := ParsePanes(out)
 	if err != nil || panes[0].Origin != "1765000000" {
 		t.Errorf("got %+v, %v", panes, err)
@@ -38,8 +38,8 @@ func TestParsePanesKeepsRestoredOrigin(t *testing.T) {
 }
 
 func TestParsePanesSkipsBadLines(t *testing.T) {
-	good := line("1-1", "$0", "s", "", "1", "", "", "@0", "0", "w", "1", "l", "1", "0", "1", "%1", "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
-	bad := line("1-1", "$0", "s", "", "1", "", "", "@0", "x", "w", "1", "l", "1", "0", "1", "%2", "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
+	good := line("1-1", "$0", "s", "", "1", "", "", "@0", "", "0", "w", "1", "l", "1", "0", "1", "%1", "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
+	bad := line("1-1", "$0", "s", "", "1", "", "", "@0", "", "x", "w", "1", "l", "1", "0", "1", "%2", "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
 	panes, err := ParsePanes(strings.Join([]string{"only" + Sep + "two", bad, good, "/tmp/with\ttab"}, "\n"))
 	if err != nil || len(panes) != 1 || panes[0].PaneID != "%1" {
 		t.Errorf("got %+v, %v", panes, err)
@@ -48,7 +48,7 @@ func TestParsePanesSkipsBadLines(t *testing.T) {
 
 func TestParsePanesFindsGroups(t *testing.T) {
 	pane := func(server, session, saved, group string) string {
-		return line(server, session, session, "", "1", saved, group, "@0", "0", "w", "1", "l", "1", "0", "1", "%"+session, "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
+		return line(server, session, session, "", "1", saved, group, "@0", "", "0", "w", "1", "l", "1", "0", "1", "%"+session, "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
 	}
 	cases := []struct {
 		name  string
@@ -83,6 +83,64 @@ func TestParsePanesFindsGroups(t *testing.T) {
 		for i, p := range panes {
 			if p.Group != tc.want[i] {
 				t.Errorf("%s: %s is in %q, want %q", tc.name, p.SessionName, p.Group, tc.want[i])
+			}
+		}
+	}
+}
+
+func TestParsePanesFindsLinks(t *testing.T) {
+	pane := func(session, group, window, index, saved string) string {
+		return line("1-1", session, session, "", "1", "", group, window, saved, index, "w", "1", "l", "1", "0", "1", "%"+session, "0", "1", "1", "/", "sh", "", "0", "0", "0", "0")
+	}
+	type link struct {
+		id     string
+		linked bool
+	}
+	cases := []struct {
+		name  string
+		lines []string
+		want  []link
+	}{
+		{"alone", []string{pane("a", "", "@1", "1", "")}, []link{{"1-1/@1", false}}},
+		{
+			"linked",
+			[]string{pane("a", "", "@1", "1", ""), pane("b", "", "@1", "5", "")},
+			[]link{{"1-1/@1", true}, {"1-1/@1", true}},
+		},
+		{
+			"shared by a group",
+			[]string{pane("a", "a", "@1", "1", ""), pane("b", "a", "@1", "1", "")},
+			[]link{{"1-1/@1", false}, {"1-1/@1", false}},
+		},
+		{
+			"shared by a group and linked",
+			[]string{pane("a", "a", "@1", "1", ""), pane("b", "a", "@1", "1", ""), pane("c", "", "@1", "3", "")},
+			[]link{{"1-1/@1", true}, {"1-1/@1", true}, {"1-1/@1", true}},
+		},
+		{
+			"twice in one session",
+			[]string{pane("a", "", "@1", "1", ""), pane("a", "", "@1", "4", "")},
+			[]link{{"1-1/@1", true}, {"1-1/@1", true}},
+		},
+		{
+			"rebuilt",
+			[]string{pane("a", "", "@1", "1", "9-9/@7"), pane("b", "", "@1", "2", "9-9/@7"), pane("b", "", "@2", "3", "")},
+			[]link{{"9-9/@7", true}, {"9-9/@7", true}, {"1-1/@2", false}},
+		},
+		{
+			"rebuilt and not linked yet",
+			[]string{pane("a", "", "@1", "1", "9-9/@7")},
+			[]link{{"9-9/@7", true}},
+		},
+	}
+	for _, tc := range cases {
+		panes, err := ParsePanes(strings.Join(tc.lines, "\n"))
+		if err != nil || len(panes) != len(tc.want) {
+			t.Fatalf("%s: got %+v, %v", tc.name, panes, err)
+		}
+		for i, p := range panes {
+			if got := (link{p.Link, p.Linked}); got != tc.want[i] {
+				t.Errorf("%s: %s:%d is %+v, want %+v", tc.name, p.SessionName, p.WindowIndex, got, tc.want[i])
 			}
 		}
 	}
@@ -260,6 +318,64 @@ func TestPanesFindsGroupsInTmux(t *testing.T) {
 	}
 	want["main"], want["side"] = "1-1$/saved", "1-1$/saved"
 	if got := groups(); !maps.Equal(got, want) {
+		t.Errorf("after rebuilding: got %v, want %v", got, want)
+	}
+}
+
+func TestPanesFindsLinksInTmux(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	c := Client{Name: fmt.Sprintf("tmuxresume-link-%d", os.Getpid())}
+	cmd := exec.Command("tmux", c.Args("-f", "/dev/null", "new-session", "-d", "-s", "main")...)
+	cmd.Env = append(os.Environ(), "SHELL=/bin/sh")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("start tmux: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _, _ = c.Run("kill-server") })
+	for _, args := range [][]string{
+		{"new-window", "-t", "=main:1"},
+		{"new-session", "-d", "-t", "=main", "-s", "side"},
+		{"new-session", "-d", "-s", "solo"},
+		{"link-window", "-s", "=main:1", "-t", "=solo:7"},
+	} {
+		if _, err := c.Run(args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, server, err := c.Server()
+	if err != nil {
+		t.Fatal(err)
+	}
+	links := func() map[string]string {
+		t.Helper()
+		panes, err := c.Panes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, p := range panes {
+			if p.Linked {
+				got[fmt.Sprintf("%s:%d", p.SessionName, p.WindowIndex)] = p.Link
+			}
+		}
+		return got
+	}
+	out, err := c.Run("display-message", "-p", "-t", "=main:1", "#{window_id}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := server + "/" + out
+	want := map[string]string{"main:1": id, "side:1": id, "solo:7": id}
+	if got := links(); !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+
+	if _, err := c.Run("set-option", "-w", "-t", "=solo:7", LinkOption, "1-1$/@9"); err != nil {
+		t.Fatal(err)
+	}
+	want = map[string]string{"main:1": "1-1$/@9", "side:1": "1-1$/@9", "solo:7": "1-1$/@9"}
+	if got := links(); !maps.Equal(got, want) {
 		t.Errorf("after rebuilding: got %v, want %v", got, want)
 	}
 }

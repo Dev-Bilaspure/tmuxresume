@@ -155,6 +155,10 @@ const OriginOption = "@tmuxresume-origin"
 // group, to the id of the group they were saved in.
 const GroupOption = "@tmuxresume-group"
 
+// LinkOption is set on windows tmuxresume rebuilds that were linked into more
+// than one session, to the link they were saved with.
+const LinkOption = "@tmuxresume-link"
+
 // WatcherOption holds the version of tmuxresume recording the server.
 const WatcherOption = "@tmuxresume-watcher"
 
@@ -236,8 +240,14 @@ type Pane struct {
 	Origin      string
 	// Group identifies the session group the pane's session is in, or is
 	// empty if it isn't in one. See ParsePanes.
-	Group        string
-	WindowID     string
+	Group    string
+	WindowID string
+	// Link identifies the window across the sessions it is linked into and
+	// across restores. Linked reports whether it is in more than one
+	// session, counting a session group as one, or was rebuilt as a linked
+	// window, whose other sessions may not be back yet. See ParsePanes.
+	Link         string
+	Linked       bool
 	WindowIndex  int
 	WindowName   string
 	AutoRename   bool
@@ -261,7 +271,7 @@ type Pane struct {
 }
 
 var paneFormat = strings.Join([]string{
-	"#{start_time}-#{pid}", "#{session_id}", "#{session_name}", originFormat, groupFormat, "#{window_id}", "#{window_index}", "#{window_name}", "#{automatic-rename}",
+	"#{start_time}-#{pid}", "#{session_id}", "#{session_name}", originFormat, groupFormat, "#{window_id}", "#{" + LinkOption + "}", "#{window_index}", "#{window_name}", "#{automatic-rename}",
 	"#{window_layout}", "#{window_active}", "#{window_zoomed_flag}", "#{window_activity}", "#{pane_id}", "#{pane_index}",
 	"#{pane_active}", "#{pane_pid}", "#{pane_current_path}", "#{pane_current_command}", "#{pane_title}",
 	"#{cursor_x}", "#{cursor_y}", "#{history_size}", "#{alternate_on}",
@@ -280,7 +290,8 @@ func (c Client) Panes() ([]Pane, error) {
 //
 // A session group's id is the one tmuxresume rebuilt it under, if any of its
 // sessions has one. Otherwise it is tmux's name for the group, which lasts as
-// long as the group does, within this run of the server.
+// long as the group does, within this run of the server. A window's link works
+// the same way: the one tmuxresume rebuilt it under, or its id in this run.
 func ParsePanes(out string) ([]Pane, error) {
 	var panes []Pane
 	for _, line := range strings.Split(out, "\n") {
@@ -299,6 +310,7 @@ func ParsePanes(out string) ([]Pane, error) {
 			Group:        r.str(),
 			tmuxGroup:    r.str(),
 			WindowID:     r.str(),
+			Link:         r.str(),
 			WindowIndex:  r.int(),
 			WindowName:   r.str(),
 			AutoRename:   r.bool(),
@@ -324,6 +336,7 @@ func ParsePanes(out string) ([]Pane, error) {
 		panes = append(panes, p)
 	}
 	resolveGroups(panes)
+	resolveLinks(panes)
 	return panes, nil
 }
 
@@ -338,6 +351,23 @@ func resolveGroups(panes []Pane) {
 		if p.tmuxGroup != "" {
 			panes[i].Group = cmp.Or(saved[p.tmuxGroup], p.Server+"/"+p.tmuxGroup)
 		}
+	}
+}
+
+// resolveLinks counts the places each window is in. Sessions in a group show
+// their shared windows at the same indexes, so the group counts once.
+func resolveLinks(panes []Pane) {
+	places := map[string]map[string]bool{}
+	for i, p := range panes {
+		panes[i].Linked = p.Link != ""
+		panes[i].Link = cmp.Or(p.Link, p.Server+"/"+p.WindowID)
+		if places[p.WindowID] == nil {
+			places[p.WindowID] = map[string]bool{}
+		}
+		places[p.WindowID][cmp.Or(p.Group, p.SessionID)+":"+strconv.Itoa(p.WindowIndex)] = true
+	}
+	for i, p := range panes {
+		panes[i].Linked = p.Linked || len(places[p.WindowID]) > 1
 	}
 }
 

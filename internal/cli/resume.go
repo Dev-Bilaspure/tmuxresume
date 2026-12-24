@@ -34,8 +34,10 @@ type resumeOptions struct {
 	// has started working in must be left alone.
 	onStart bool
 	// built maps each session group rebuilt so far in this run to a session
-	// in it, since a dry run doesn't create them.
+	// in it, and links each linked window rebuilt to where it is, since a dry
+	// run doesn't create them.
 	built map[string]string
+	links map[string]string
 }
 
 func resumeCmd(a *app) *cobra.Command {
@@ -168,6 +170,10 @@ func (a *app) lockGroup(name, group string) (*store.Lock, error) {
 	return a.takeTurn(name+"'s group", func(d time.Duration) (*store.Lock, error) { return a.store.LockGroup(group, d) })
 }
 
+func (a *app) lockLinks(name string) (*store.Lock, error) {
+	return a.takeTurn("a window linked into "+name, a.store.LockLinks)
+}
+
 func (a *app) takeTurn(what string, lock func(time.Duration) (*store.Lock, error)) (*store.Lock, error) {
 	l, err := lock(time.Second)
 	if errors.Is(err, store.ErrLocked) {
@@ -200,7 +206,7 @@ func (a *app) rebuild(name, target string, o resumeOptions) error {
 		return err
 	}
 	if o.snapshot != "" {
-		snap.Group = ""
+		snap = apart(snap)
 	}
 	if snap.Group != "" && !o.dryRun {
 		lock, err := a.lockGroup(target, snap.Group)
@@ -209,16 +215,27 @@ func (a *app) rebuild(name, target string, o resumeOptions) error {
 		}
 		defer lock.Release()
 	}
-	host, err := a.groupHost(snap.Group, o.built)
-	if err != nil {
-		return err
+	if snap.Linked() && !o.dryRun {
+		lock, err := a.lockLinks(target)
+		if err != nil {
+			return err
+		}
+		defer lock.Release()
 	}
+	var live []tmux.Pane
+	if snap.Group != "" || snap.Linked() {
+		if live, err = a.tmux.Panes(); err != nil && !errors.Is(err, tmux.ErrNoServer) {
+			return err
+		}
+	}
+	host := groupHost(snap.Group, o.built, live)
 	opts := restore.Options{
 		Name:  target,
 		Runs:  a.cfg.Runs,
 		Warnf: a.warnf,
 		Pace:  o.pace,
 		Start: a.paneStart(name, snap.Instance),
+		Links: windowLinks(o.links, live),
 	}
 	if host != "" {
 		err = restore.Join(runner, snap, host, opts)
@@ -237,25 +254,44 @@ func (a *app) rebuild(name, target string, o resumeOptions) error {
 	return nil
 }
 
+// apart makes an older snapshot come back as a copy, apart from the sessions
+// it shared windows with then.
+func apart(s snapshot.Snapshot) snapshot.Snapshot {
+	s.Group = ""
+	s.Windows = slices.Clone(s.Windows)
+	for i := range s.Windows {
+		s.Windows[i].Link = ""
+	}
+	return s
+}
+
 // groupHost returns a running session in the session group, which a session
 // saved in it joins rather than building the group's windows again.
-func (a *app) groupHost(group string, built map[string]string) (string, error) {
+func groupHost(group string, built map[string]string, live []tmux.Pane) string {
 	if group == "" {
-		return "", nil
+		return ""
 	}
 	if host, ok := built[group]; ok {
-		return host, nil
+		return host
 	}
-	panes, err := a.tmux.Panes()
-	if err != nil && !errors.Is(err, tmux.ErrNoServer) {
-		return "", err
-	}
-	for _, p := range panes {
+	for _, p := range live {
 		if p.Group == group {
-			return p.SessionName, nil
+			return p.SessionName
 		}
 	}
-	return "", nil
+	return ""
+}
+
+// windowLinks adds the windows running to the linked windows rebuilt so far,
+// for a restore to link rather than build again.
+func windowLinks(built map[string]string, live []tmux.Pane) map[string]string {
+	if built == nil {
+		built = map[string]string{}
+	}
+	for _, p := range live {
+		built[p.Link] = p.WindowID
+	}
+	return built
 }
 
 func (a *app) saved(name string) bool {
@@ -275,14 +311,14 @@ func (a *app) resumeAll(o resumeOptions) error {
 		return err
 	}
 	running := a.running()
-	built := map[string]string{}
+	built, links := map[string]string{}, map[string]string{}
 	var errs []error
 	restored := 0
 	for _, s := range snaps {
 		if _, ok := running[s.Session]; ok || !a.cfg.Tracks(s.Session) {
 			continue
 		}
-		if err := a.resume(s.Session, resumeOptions{detached: true, dryRun: o.dryRun, pace: agentPace, built: built}); err != nil {
+		if err := a.resume(s.Session, resumeOptions{detached: true, dryRun: o.dryRun, pace: agentPace, built: built, links: links}); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", s.Session, err))
 			continue
 		}

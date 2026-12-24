@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -38,6 +39,10 @@ type Options struct {
 	// that will be resized as its window is laid out is told to wait, and
 	// tmux.ReadyOption is set on it once it has its final size.
 	Start func(p snapshot.Pane, wait bool) []string
+	// Links maps the link of each linked window already running to a tmux
+	// target for it. Such a window is linked into the session rather than
+	// built again. A successful Restore adds the linked windows it built.
+	Links map[string]string
 }
 
 func (o *Options) fill() {
@@ -78,12 +83,18 @@ func Restore(r Runner, s snapshot.Snapshot, o Options) error {
 	if len(windows) == 0 {
 		return errors.New("snapshot has no windows")
 	}
-	b := builder{r: r, o: o, name: cmp.Or(o.Name, s.Session), origin: s.Origin, group: s.Group}
+	b := builder{r: r, o: o, name: cmp.Or(o.Name, s.Session), origin: s.Origin, group: s.Group, links: maps.Clone(o.Links)}
+	if b.links == nil {
+		b.links = map[string]string{}
+	}
 	if err := b.restore(windows); err != nil {
 		if b.created {
 			_, _ = r.Run("kill-session", "-t", "="+b.name)
 		}
 		return err
+	}
+	if o.Links != nil {
+		maps.Copy(o.Links, b.links)
 	}
 	return nil
 }
@@ -118,6 +129,7 @@ type builder struct {
 	name    string
 	origin  string
 	group   string
+	links   map[string]string
 	created bool
 	sh      *string
 }
@@ -141,13 +153,22 @@ func (b *builder) restore(windows []snapshot.Window) error {
 	var launches []launch
 	active := windows[0].Index
 	for i, w := range windows {
+		if w.Active {
+			active = w.Index
+		}
+		if source, ok := b.links[w.Link]; ok && w.Link != "" {
+			if err := b.link(w, source, i == 0); err != nil {
+				return err
+			}
+			continue
+		}
 		l, _, err := b.build(w, i == 0)
 		if err != nil {
 			return err
 		}
 		launches = append(launches, l...)
-		if w.Active {
-			active = w.Index
+		if w.Link != "" {
+			b.links[w.Link] = b.target(strconv.Itoa(w.Index))
 		}
 	}
 	if err := b.launchAll(launches); err != nil {
@@ -265,6 +286,9 @@ func (b *builder) build(w snapshot.Window, first bool) ([]launch, string, error)
 	if err == nil && w.Zoomed && len(panes) > 1 {
 		_, err = b.r.Run("resize-pane", "-Z", "-t", focus)
 	}
+	if err == nil && w.Link != "" {
+		_, err = b.r.Run("set-option", "-w", "-t", focus, tmux.LinkOption, w.Link)
+	}
 	if err != nil {
 		if !first && len(panes) > 0 {
 			_, _ = b.r.Run("kill-window", "-t", panes[0])
@@ -272,6 +296,34 @@ func (b *builder) build(w snapshot.Window, first bool) ([]launch, string, error)
 		return nil, "", err
 	}
 	return launches, focus, nil
+}
+
+// link puts a running window into the session at its saved index. A session
+// can't start empty, so if the window is its first, the session starts with a
+// placeholder window that this one then replaces.
+func (b *builder) link(w snapshot.Window, source string, first bool) error {
+	want := strconv.Itoa(w.Index)
+	if !first {
+		_, err := b.r.Run("link-window", "-d", "-s", source, "-t", b.target(want))
+		return err
+	}
+	args := []string{"new-session", "-d", "-s", b.name}
+	if x, y, ok := layoutSize(w.Layout); ok {
+		args = append(args, "-x", x, "-y", y)
+	}
+	placeholder, err := b.r.Run(append(args, "-P", "-F", "#{window_index}")...)
+	if err != nil {
+		return err
+	}
+	b.created = true
+	if err := b.mark(); err != nil {
+		return err
+	}
+	if _, err := b.r.Run("link-window", "-d", "-k", "-s", source, "-t", b.target(want)); err != nil || placeholder == want {
+		return err
+	}
+	_, err = b.r.Run("kill-window", "-t", b.target(placeholder))
+	return err
 }
 
 func (b *builder) launchAll(launches []launch) error {

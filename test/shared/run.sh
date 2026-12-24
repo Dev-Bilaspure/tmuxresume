@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Restores grouped sessions end to end with the real binary and watcher, in
-# Docker against older and newer tmux.
+# Restores grouped sessions and linked windows end to end with the real binary
+# and watcher, in Docker against older and newer tmux.
 #
-#   test/groups/run.sh                   every image below
-#   test/groups/run.sh debian:bullseye   one of them
+#   test/shared/run.sh                   every image below
+#   test/shared/run.sh debian:bullseye   one of them
 set -euo pipefail
 cd "$(dirname "$0")"
 

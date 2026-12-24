@@ -305,6 +305,25 @@ func TestGroupLock(t *testing.T) {
 	l.Release()
 }
 
+func TestLinksLock(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	l, err := s.LockLinks(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.LockLinks(100 * time.Millisecond); !errors.Is(err, ErrLocked) {
+		t.Errorf("second lock: %v", err)
+	}
+	if s.Restoring("links") {
+		t.Error("the links lock reads as a session being restored")
+	}
+	l.Release()
+	if l, err = s.LockLinks(0); err != nil {
+		t.Fatalf("after release: %v", err)
+	}
+	l.Release()
+}
+
 func TestNewServer(t *testing.T) {
 	s := Store{Dir: filepath.Join(t.TempDir(), "default")}
 	if !s.NewServer("100-1") {
