@@ -201,6 +201,26 @@ func TestSessionsGroupsAndSorts(t *testing.T) {
 	}
 }
 
+func TestSessionsSaveLinkedWindows(t *testing.T) {
+	linked, alone := pane(1, 0, 10, "zsh"), pane(2, 0, 10, "zsh")
+	linked.Link, linked.Linked = "1765340000-77/@1", true
+	alone.Link = "1765340000-77/@2"
+	other := linked
+	other.SessionID, other.SessionName, other.WindowIndex = "$2", "dev", 5
+
+	sessions := Capturer{Procs: procs()}.Sessions([]tmux.Pane{linked, alone, other})
+	if len(sessions) != 2 {
+		t.Fatalf("unexpected sessions: %+v", sessions)
+	}
+	schema, dev := sessions[0].Snapshot.Windows, sessions[1].Snapshot.Windows
+	if schema[0].Link != "1765340000-77/@1" || schema[1].Link != "" {
+		t.Errorf("schema's links: %q, %q", schema[0].Link, schema[1].Link)
+	}
+	if len(dev) != 1 || dev[0].Index != 5 || dev[0].Link != "1765340000-77/@1" {
+		t.Errorf("dev's windows: %+v", dev)
+	}
+}
+
 func TestSameProgram(t *testing.T) {
 	cases := []struct {
 		name, command string

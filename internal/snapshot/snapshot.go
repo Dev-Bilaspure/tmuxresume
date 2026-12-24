@@ -32,7 +32,10 @@ type Window struct {
 	Layout     string `json:"layout"`
 	Active     bool   `json:"active,omitempty"`
 	Zoomed     bool   `json:"zoomed,omitempty"`
-	Panes      []Pane `json:"panes"`
+	// Link identifies a window linked into more than one session, which
+	// each of their snapshots lists.
+	Link  string `json:"link,omitempty"`
+	Panes []Pane `json:"panes"`
 }
 
 type Pane struct {

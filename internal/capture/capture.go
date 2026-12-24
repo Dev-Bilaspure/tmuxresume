@@ -80,7 +80,7 @@ func window(s *snapshot.Snapshot, p tmux.Pane) *snapshot.Window {
 			return &s.Windows[i]
 		}
 	}
-	s.Windows = append(s.Windows, snapshot.Window{
+	w := snapshot.Window{
 		ID:         p.WindowID,
 		Index:      p.WindowIndex,
 		Name:       p.WindowName,
@@ -88,7 +88,11 @@ func window(s *snapshot.Snapshot, p tmux.Pane) *snapshot.Window {
 		Layout:     p.Layout,
 		Active:     p.WindowActive,
 		Zoomed:     p.Zoomed,
-	})
+	}
+	if p.Linked {
+		w.Link = p.Link
+	}
+	s.Windows = append(s.Windows, w)
 	return &s.Windows[len(s.Windows)-1]
 }
 
