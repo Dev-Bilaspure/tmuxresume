@@ -63,6 +63,22 @@ func (t *Table) Args(pid int) []string {
 	return untitled(a)
 }
 
+// Getenv returns a variable from the environment a process started with,
+// and whether that environment could be read. macOS often hides it from
+// other processes, leaving it empty.
+func (t *Table) Getenv(pid int, key string) (string, bool) {
+	env, err := environ(pid)
+	if err != nil || len(env) == 0 {
+		return "", false
+	}
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == key {
+			return v, true
+		}
+	}
+	return "", true
+}
+
 // untitled undoes a process title. A program that sets one, as npm does,
 // writes its whole command line over its first argument and blanks the rest.
 func untitled(args []string) []string {

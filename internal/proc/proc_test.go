@@ -4,7 +4,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -76,19 +78,56 @@ func TestParseProcArgs(t *testing.T) {
 	var b []byte
 	b = binary.LittleEndian.AppendUint32(b, 3)
 	b = append(b, "/usr/local/bin/claude\x00\x00\x00\x00claude\x00--model\x00opus\x00HOME=/x\x00PATH=/bin\x00\x00ptr_munge=1\x00"...)
-	got, err := parseProcArgs(b)
+	args, env, err := parseProcArgs(b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"claude", "--model", "opus"}; !slices.Equal(got, want) {
-		t.Errorf("args %q", got)
+	if want := []string{"claude", "--model", "opus"}; !slices.Equal(args, want) {
+		t.Errorf("args %q", args)
 	}
-	if _, err := parseProcArgs([]byte{1}); err == nil {
+	if want := []string{"HOME=/x", "PATH=/bin"}; !slices.Equal(env, want) {
+		t.Errorf("env %q", env)
+	}
+	if _, _, err := parseProcArgs([]byte{1}); err == nil {
 		t.Error("expected error on short buffer")
 	}
 	huge := binary.LittleEndian.AppendUint32(nil, 0x7fffffff)
-	if got, err := parseProcArgs(append(huge, "/bin/x\x00x\x00"...)); err != nil || !slices.Equal(got, []string{"x"}) {
-		t.Errorf("an absurd argument count: %q %v", got, err)
+	if args, env, err := parseProcArgs(append(huge, "/bin/x\x00x\x00"...)); err != nil || !slices.Equal(args, []string{"x"}) || env != nil {
+		t.Errorf("an absurd argument count: %q %q %v", args, env, err)
+	}
+}
+
+func TestGetenv(t *testing.T) {
+	cmd := exec.Command("sleep", "30")
+	cmd.Env = []string{"TMUX=", "PLACE=a=b"}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+
+	tab, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	if _, ok := tab.Getenv(pid, "PLACE"); !ok && runtime.GOOS == "darwin" {
+		t.Skip("this macOS hides other processes' environment")
+	}
+	cases := []struct {
+		key, want string
+		ok        bool
+	}{
+		{"PLACE", "a=b", true},
+		{"TMUX", "", true},
+		{"HOME", "", true},
+	}
+	for _, c := range cases {
+		if got, ok := tab.Getenv(pid, c.key); got != c.want || ok != c.ok {
+			t.Errorf("Getenv(%s) = %q, %v", c.key, got, ok)
+		}
+	}
+	if _, ok := tab.Getenv(-1, "TMUX"); ok {
+		t.Error("read the environment of a process that doesn't exist")
 	}
 }
 
