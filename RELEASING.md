@@ -34,5 +34,6 @@ git tag v0.3.0
 git push origin main v0.3.0
 ```
 
-Run `test/completion/run.sh` and `test/{claude,codex,opencode,shared}/run.sh`
-first, since only the Release workflow runs them for you.
+Run `test/completion/run.sh` and
+`test/{claude,codex,opencode,shared,nested}/run.sh` first, since only the
+Release workflow runs them for you.
