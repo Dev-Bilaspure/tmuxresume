@@ -43,10 +43,25 @@ func (a *app) setup(socketName, socketPath string) error {
 	if err != nil {
 		return err
 	}
-	a.store = store.Store{Dir: filepath.Join(root, a.tmux.Label()), Warnf: a.warnf}
+	a.store = store.Store{Dir: a.stateDir(root), Warnf: a.warnf}
 	a.cfgPath = config.Path()
 	a.cfg, err = config.Load(a.cfgPath)
 	return err
+}
+
+// stateDir is the directory the server's sessions are kept in. A socket
+// outside tmux's own directory was once known by its name alone, and takes
+// that directory over, unless it belongs to a server started with -L.
+func (a *app) stateDir(root string) string {
+	dir := filepath.Join(root, a.tmux.Key())
+	old := filepath.Join(root, a.tmux.Label())
+	if old == dir {
+		return dir
+	}
+	if _, err := (tmux.Client{Name: a.tmux.Label()}).Sessions(); !errors.Is(err, tmux.ErrNoServer) {
+		return dir
+	}
+	return store.Migrate(old, dir)
 }
 
 func (a *app) capture() ([]capture.Session, error) {
