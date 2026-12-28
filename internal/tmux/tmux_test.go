@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -159,6 +160,54 @@ func TestLabel(t *testing.T) {
 		if got := tc.c.Label(); got != tc.want {
 			t.Errorf("%+v: got %s, want %s", tc.c, got, tc.want)
 		}
+	}
+}
+
+func TestKey(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMUX_TMPDIR", tmp)
+	own := filepath.Join(tmp, "tmux-"+strconv.Itoa(os.Getuid()))
+	a, b := filepath.Join(tmp, "a"), filepath.Join(tmp, "b")
+	for _, dir := range []string{own, a, b} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, dir := range map[string]string{"own": own, "to-a": a} {
+		if err := os.Symlink(dir, filepath.Join(tmp, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := func(socket string) string { return Client{Socket: socket}.Key() }
+
+	cases := []struct {
+		c    Client
+		want string
+	}{
+		{Client{}, "default"},
+		{Client{Name: "work"}, "work"},
+		{Client{Socket: filepath.Join(own, "work")}, "work"},
+		{Client{Socket: filepath.Join(tmp, "own", "work")}, "work"},
+	}
+	for _, tc := range cases {
+		if got := tc.c.Key(); got != tc.want {
+			t.Errorf("%+v: got %s, want %s", tc.c, got, tc.want)
+		}
+	}
+
+	pair := key(filepath.Join(a, "pair"))
+	if !strings.HasPrefix(pair, "pair-") || pair == key(filepath.Join(b, "pair")) {
+		t.Errorf("sockets named pair in two directories got %s and %s", pair, key(filepath.Join(b, "pair")))
+	}
+	if got := key(filepath.Join(tmp, "to-a", "pair")); got != pair {
+		t.Errorf("through a symlink: got %s, want %s", got, pair)
+	}
+	t.Chdir(a)
+	if got := key("pair"); got != pair {
+		t.Errorf("a relative path: got %s, want %s", got, pair)
+	}
+	if got := key("/no/such/dir/pair"); got != key("/no/such/dir/pair") || got == pair {
+		t.Errorf("a socket in a missing directory: got %s", got)
 	}
 }
 

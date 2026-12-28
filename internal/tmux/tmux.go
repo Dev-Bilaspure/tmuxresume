@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -49,6 +50,36 @@ func (c Client) Label() string {
 		return c.Name
 	}
 	return "default"
+}
+
+// Key names the server's socket uniquely, for a directory of its own. A
+// socket in tmux's own directory goes by its name, which is what -L takes,
+// and one elsewhere by its name and a hash of its path, since two of those
+// can share a name.
+func (c Client) Key() string {
+	if c.Socket == "" || sameFile(filepath.Dir(c.Socket), socketDir()) {
+		return c.Label()
+	}
+	path, err := filepath.Abs(c.Socket)
+	if err != nil {
+		path = c.Socket
+	}
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		path = filepath.Join(dir, filepath.Base(path))
+	}
+	sum := sha256.Sum256([]byte(path))
+	return fmt.Sprintf("%s-%x", filepath.Base(path), sum[:4])
+}
+
+// socketDir is where tmux keeps the sockets -L names.
+func socketDir() string {
+	return filepath.Join(cmp.Or(os.Getenv("TMUX_TMPDIR"), "/tmp"), "tmux-"+strconv.Itoa(os.Getuid()))
+}
+
+func sameFile(a, b string) bool {
+	x, errX := os.Stat(a)
+	y, errY := os.Stat(b)
+	return errX == nil && errY == nil && os.SameFile(x, y)
 }
 
 func (c Client) Path() string {
