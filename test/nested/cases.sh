@@ -14,6 +14,7 @@ ID3=33333333-3333-4333-8333-333333333333
 fail=0
 
 o() { tmux -L outer "$@"; }
+pair() { tmux -S "$HOME/$1/pair" "${@:2}"; }
 remote() { ssh far@localhost "$@"; }
 ok() { echo "  ok    $1"; }
 bad() { echo "  FAIL  $1"; fail=1; }
@@ -29,6 +30,9 @@ saved() { jq -c --arg w "$3" '.windows[] | select(.name == $w) | .panes[0].progr
 command_() { local IFS=, a=(); for x; do a+=("\"$x\""); done; printf '{"kind":"command","command":[%s]}' "${a[*]}"; }
 agent() { printf '{"kind":"agent","agent":{"tool":"claude","id":"%s"}}' "$1"; }
 is_saved() { eq "$(saved "$1" "$2" "$3")" "$4"; }
+# lists P YES NO: the socket P/pair lists session YES but not NO
+lists() { local out; out=$(tmuxresume -S "$HOME/$1/pair" ls); grep -qw "$2" <<<"$out" && ! grep -qw "$3" <<<"$out"; }
+recording() { tmuxresume -S "$HOME/$1/pair" doctor | grep -q "watcher *recording"; }
 windows() { tmux -L "$1" list-windows -t "=$2" -F '#W' 2>/dev/null | tr '\n' ' '; }
 
 typed() { o capture-pane -p -J -t "=top:$1" | grep -qF -- "$2"; }
@@ -44,6 +48,7 @@ running() {
 servers="outer inner default fore"
 stop_all() {
 	for s in $servers; do tmux -L "$s" kill-server 2>/dev/null; done
+	for p in a b; do pair $p kill-server 2>/dev/null; done
 	for s in $servers; do until_ down "$s"; done
 	pkill -u tester -f '^claude' 2>/dev/null
 	until_ eval '! pgrep -u tester -f "^claude" >/dev/null'
@@ -64,6 +69,9 @@ o send-keys -t =top:nest 'tmux -L inner new-session -A -s deep' Enter
 until_ up inner
 tmux -L inner new-window -d -t =deep: -n agent -c "$W" "claude --resume $ID1"
 tmux -L inner new-session -d -s main -n inner-main -c "$W"
+mkdir -p "$HOME/a" "$HOME/b"
+pair a new-session -d -s alpha -c "$W"
+pair b new-session -d -s beta -c "$W"
 
 o new-window -d -t =top: -n plain -c "$W"
 o send-keys -t =top:plain 'TMUX= tmux new-session -A -s plain' Enter
@@ -101,6 +109,9 @@ fi
 check "the remote machine saves its own conversation" until_ eval 'remote cat .local/state/tmuxresume/default/sessions/remote/current.json | grep -q $ID3'
 check "two sessions named main stay apart" until_ eval '[ "$(saved outer main outer-main)" = "{\"kind\":\"shell\"}" ] && [ "$(saved inner main inner-main)" = "{\"kind\":\"shell\"}" ]'
 check "outer main has only its own window" eq "$(jq -r '[.windows[].name] | join(" ")' "$HOME/state/outer/sessions/main/current.json")" "outer-main"
+check "sockets named pair in two directories are saved apart" until_ eval '[ "$(ls -d "$HOME"/state/pair-* | wc -l)" = 2 ]'
+check "with a watcher each" eval 'recording a && recording b'
+check "each lists only its own session" eval 'lists a alpha beta && lists b beta alpha'
 check "no local server saved the remote session" eval '! ls "$HOME"/state/*/sessions | grep -qx remote'
 check "nothing saved a conversation twice" eq "$(grep -l "$ID1" -r "$HOME"/state/*/sessions/*/current.json | wc -l | tr -d ' ')" 1
 
