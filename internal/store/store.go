@@ -46,6 +46,27 @@ func DefaultRoot() (string, error) {
 	return filepath.Join(home, ".local", "state", "tmuxresume"), nil
 }
 
+// Migrate moves the sessions an older tmuxresume kept in old to dir, unless
+// dir has its own, and returns the directory to use. That stays old while a
+// watcher started before the move still records there.
+func Migrate(old, dir string) string {
+	if exists(dir) || !exists(old) {
+		return dir
+	}
+	if held(filepath.Join(old, "watch.lock")) {
+		return old
+	}
+	if err := os.Rename(old, dir); err != nil && !exists(dir) {
+		return old
+	}
+	return dir
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
 func (s Store) sessionDir(name string) string {
 	escaped := url.PathEscape(name)
 	if strings.Trim(escaped, ".") == "" {
