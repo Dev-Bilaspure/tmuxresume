@@ -21,6 +21,7 @@ type Processes interface {
 	Children(pid int) []int
 	Name(pid int) string
 	Args(pid int) []string
+	Getenv(pid int, key string) (string, bool)
 }
 
 type Capturer struct {
@@ -129,7 +130,54 @@ func (c Capturer) program(p tmux.Pane) (snapshot.Program, string) {
 	if len(args) == 0 {
 		return snapshot.Program{Kind: snapshot.Shell}, ""
 	}
-	return snapshot.Program{Kind: snapshot.Command, Command: c.asTyped(args, p.Path)}, ""
+	return snapshot.Program{Kind: snapshot.Command, Command: c.asTyped(c.sameServer(fg, p, args), p.Path)}, ""
+}
+
+// sameServer names the server a tmux client was talking to on its command
+// line, when the client found it through $TMUX or by default: typed into a
+// rebuilt pane, whose $TMUX is that pane's own server, it would reach that
+// one instead.
+func (c Capturer) sameServer(pid int, p tmux.Pane, args []string) []string {
+	if filepath.Base(args[0]) != "tmux" || namesServer(args[1:]) {
+		return args
+	}
+	env, ok := c.Procs.Getenv(pid, "TMUX")
+	if !ok {
+		return args
+	}
+	path, rest, _ := strings.Cut(env, ",")
+	server, _, _ := strings.Cut(rest, ",")
+	_, own, _ := strings.Cut(p.Server, "-")
+	switch {
+	case path == "":
+		return slices.Concat(args[:1], []string{"-L", "default"}, args[1:])
+	case server != own:
+		return slices.Concat(args[:1], []string{"-S", path}, args[1:])
+	}
+	return args
+}
+
+// namesServer reports whether tmux's arguments choose its server with -L or
+// -S, which come before the command, alone or with other flags.
+func namesServer(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		flags, ok := strings.CutPrefix(args[i], "-")
+		if !ok || flags == "" || flags == "-" {
+			return false
+		}
+		for j, f := range flags {
+			if f == 'L' || f == 'S' {
+				return true
+			}
+			if strings.ContainsRune("cfT", f) {
+				if j == len(flags)-1 {
+					i++
+				}
+				break
+			}
+		}
+	}
+	return false
 }
 
 // processes lists a pane's process and those under it, nearest first. It
