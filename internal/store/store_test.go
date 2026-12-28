@@ -188,6 +188,40 @@ func TestListForgetRename(t *testing.T) {
 	}
 }
 
+func TestMigrate(t *testing.T) {
+	root := t.TempDir()
+	old, dir := filepath.Join(root, "pair"), filepath.Join(root, "pair-1a2b3c4d")
+	saved := func(dir string) bool {
+		_, err := Store{Dir: dir}.Load("dev")
+		return err == nil
+	}
+
+	if got := Migrate(old, dir); got != dir || exists(dir) {
+		t.Errorf("nothing to move: got %s", got)
+	}
+	if err := (Store{Dir: old}).Save(snap("dev", "editor"), 5); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Store{Dir: old}.Lock(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Migrate(old, dir); got != old || exists(dir) {
+		t.Errorf("a watcher records in old: got %s", got)
+	}
+	l.Release()
+	if got := Migrate(old, dir); got != dir || !saved(dir) || exists(old) {
+		t.Errorf("moving: got %s", got)
+	}
+
+	if err := (Store{Dir: old}).Save(snap("dev", "other"), 5); err != nil {
+		t.Fatal(err)
+	}
+	if got := Migrate(old, dir); got != dir || !saved(old) {
+		t.Errorf("dir has sessions of its own: got %s", got)
+	}
+}
+
 func TestLoadRejectsNewerFormat(t *testing.T) {
 	s := Store{Dir: t.TempDir()}
 	future := snap("dev", "w")

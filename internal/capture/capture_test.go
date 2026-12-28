@@ -48,6 +48,11 @@ func procs() *proc.Table {
 		122: {"/opt/bin/typescript-language-server", "--stdio"},
 		180: {"/usr/local/bin/tmuxresume", "start-pane", "--wait"},
 		190: {"/opt/other/tmuxresume", "start-pane"},
+		201: {"tmux", "-L", "fore", "-D"},
+		203: {"claude", "--resume", sessionID},
+		210: {"tmux", "-D"},
+		211: {"claude", "--resume", sessionID},
+		221: {"tmux", "attach", "-t", "plain"},
 	}
 	return proc.NewTable([]proc.Entry{
 		{PID: 10, PPID: 1, Name: "-zsh"},
@@ -90,6 +95,14 @@ func procs() *proc.Table {
 		{PID: 170, PPID: 77, Name: "tmux: server"},
 		{PID: 180, PPID: 1, Name: "tmuxresume"},
 		{PID: 190, PPID: 1, Name: "tmuxresume"},
+		{PID: 200, PPID: 1, Name: "zsh"},
+		{PID: 201, PPID: 200, Name: "tmux: server"},
+		{PID: 202, PPID: 201, Name: "zsh"},
+		{PID: 203, PPID: 202, Name: "claude"},
+		{PID: 210, PPID: 1, Name: "tmux"},
+		{PID: 211, PPID: 210, Name: "claude"},
+		{PID: 220, PPID: 1, Name: "zsh"},
+		{PID: 221, PPID: 220, Name: "tmux: client"},
 	}, func(pid int) ([]string, error) { return argv[pid], nil })
 }
 
@@ -126,8 +139,20 @@ func command(args ...string) snapshot.Program {
 	return snapshot.Program{Kind: snapshot.Command, Command: args}
 }
 
+// environ gives the processes in procs the environment given here, and none
+// that can be read to the rest.
+type environ struct {
+	*proc.Table
+	env map[int]map[string]string
+}
+
+func (e environ) Getenv(pid int, key string) (string, bool) {
+	env, ok := e.env[pid]
+	return env[key], ok
+}
+
 func TestPrograms(t *testing.T) {
-	c := Capturer{Procs: procs(), Agents: []agent.Agent{claudeWith(t, 21)}, Now: time.Unix(1, 0), Self: "/usr/local/bin/tmuxresume"}
+	c := Capturer{Procs: environ{procs(), map[int]map[string]string{221: {}}}, Agents: []agent.Agent{claudeWith(t, 21)}, Now: time.Unix(1, 0), Self: "/usr/local/bin/tmuxresume"}
 	cases := []struct {
 		name string
 		pane tmux.Pane
@@ -153,6 +178,9 @@ func TestPrograms(t *testing.T) {
 		{"pane process not yet started", pane(14, 0, 170, "tmux"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
 		{"restored pane waiting for its layout", pane(15, 0, 180, "tmuxresume"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
 		{"another tmuxresume run by hand", pane(16, 0, 190, "tmuxresume"), command("/opt/other/tmuxresume", "start-pane"), "/pane"},
+		{"tmux server in the foreground", pane(17, 0, 200, "tmux"), command("tmux", "-L", "fore", "-D"), "/pane"},
+		{"pane started as a tmux server", pane(18, 0, 210, "tmux"), command("tmux", "-D"), "/pane"},
+		{"tmux attached to another server", pane(19, 0, 220, "tmux"), command("tmux", "-L", "default", "attach", "-t", "plain"), "/pane"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -167,6 +195,48 @@ func TestPrograms(t *testing.T) {
 				t.Errorf("cwd = %s, want %s", got.Cwd, tc.cwd)
 			}
 		})
+	}
+}
+
+func TestTmuxClientsKeepTheirServer(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		env  map[string]string
+		want []string
+	}{
+		{"TMUX unset", []string{"tmux", "attach", "-t", "x"}, map[string]string{}, []string{"tmux", "-L", "default", "attach", "-t", "x"}},
+		{"TMUX empty", []string{"/usr/bin/tmux", "-f", "/dev/null", "new"}, map[string]string{"TMUX": ""}, []string{"/usr/bin/tmux", "-L", "default", "-f", "/dev/null", "new"}},
+		{"TMUX naming no socket", []string{"tmux", "attach"}, map[string]string{"TMUX": ",1,0"}, []string{"tmux", "-L", "default", "attach"}},
+		{"TMUX naming another server", []string{"tmux", "attach"}, map[string]string{"TMUX": "/tmp/tmux-501/work,555,0"}, []string{"tmux", "-S", "/tmp/tmux-501/work", "attach"}},
+		{"TMUX naming this server", []string{"tmux", "wait-for", "done"}, map[string]string{"TMUX": "/tmp/tmux-501/default,77,0"}, []string{"tmux", "wait-for", "done"}},
+		{"-L", []string{"tmux", "-L", "work", "attach"}, map[string]string{}, []string{"tmux", "-L", "work", "attach"}},
+		{"-S among other flags", []string{"tmux", "-2uS/tmp/pair", "attach"}, map[string]string{}, []string{"tmux", "-2uS/tmp/pair", "attach"}},
+		{"-S after a file", []string{"tmux", "-f", "-x", "-S", "/tmp/pair"}, map[string]string{}, []string{"tmux", "-f", "-x", "-S", "/tmp/pair"}},
+		{"-L as a command's flag", []string{"tmux", "-f", "/dev/null", "new", "-L"}, map[string]string{}, []string{"tmux", "-L", "default", "-f", "/dev/null", "new", "-L"}},
+		{"environment hidden", []string{"tmux", "attach"}, nil, []string{"tmux", "attach"}},
+		{"not tmux", []string{"ssh", "host"}, map[string]string{}, []string{"ssh", "host"}},
+	}
+	for _, tc := range cases {
+		env := map[int]map[string]string{}
+		if tc.env != nil {
+			env[5] = tc.env
+		}
+		c := Capturer{Procs: environ{procs(), env}}
+		if got := c.sameServer(5, pane(1, 0, 4, "tmux"), tc.args); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestProcessesSurviveALoop(t *testing.T) {
+	procs := proc.NewTable([]proc.Entry{{PID: 2, PPID: 3, Name: "a"}, {PID: 3, PPID: 2, Name: "b"}}, func(int) ([]string, error) { return nil, nil })
+	var pids []int
+	for _, p := range (Capturer{Procs: procs}).processes(2) {
+		pids = append(pids, p.PID)
+	}
+	if !slices.Equal(pids, []int{2, 3}) {
+		t.Errorf("processes = %v", pids)
 	}
 }
 

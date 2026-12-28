@@ -360,7 +360,10 @@ it as `saved (name in use)`, and `tmuxresume resume web` offers to swap the new
 session for the saved one.
 
 Snapshots are JSON files, readable only by you, in `$XDG_STATE_HOME/tmuxresume`
-(by default `~/.local/state/tmuxresume`), one directory per tmux socket.
+(by default `~/.local/state/tmuxresume`), one directory per tmux socket. Each
+is named after its socket, as `tmux -L` names it. A socket made elsewhere with
+`tmux -S` also gets a short hash of its path, so two sockets with the same name
+stay apart.
 
 ## How it's tested
 
@@ -372,12 +375,13 @@ real tmux server, build sessions in it, tear everything down and restore it.
 Before each release, the real Claude Code, Codex and OpenCode CLIs run in Docker
 against a fake model, to check every pane comes back on its conversation;
 grouped sessions and linked windows are restored in every shape with the real
-watcher against tmux 3.0 to 3.4; shell completion is checked on Debian, Ubuntu,
-Fedora, Alpine and Homebrew; and the maintainer runs through the whole flow by
-hand on macOS and Linux, first upgrading an existing install and then from a
-fresh one, from `tmuxresume init` through every feature. After a release, the published binary,
-the Homebrew cask and a fresh TPM install are checked too. FreeBSD builds are
-released but not tested in CI.
+watcher against tmux 3.0 to 3.4, and so are panes running another tmux, locally
+and over SSH, with a watcher on each server; shell completion is checked on
+Debian, Ubuntu, Fedora, Alpine and Homebrew; and the maintainer runs through the
+whole flow by hand on macOS and Linux, first upgrading an existing install and
+then from a fresh one, from `tmuxresume init` through every feature. After a
+release, the published binary, the Homebrew cask and a fresh TPM install are
+checked too. FreeBSD builds are released but not tested in CI.
 [How it's tested](https://tmuxresume.vercel.app/docs/testing) has the details
 and how to run each check yourself.
 
@@ -449,10 +453,28 @@ on tmuxresume's too, turn one of them off.
 </details>
 
 <details>
-<summary><b>Does it work on servers and over SSH?</b></summary>
+<summary><b>Does it work on servers, over SSH and with tmux inside tmux?</b></summary>
 
 Yes. It runs wherever tmux runs, including a remote machine you SSH into, and
 needs nothing but tmux.
+
+Each tmux server has its own watcher and keeps its own sessions, so a server
+started with `tmux -L work` or `tmux -S` never mixes its sessions with
+another's, even when both have a session with the same name.
+
+A pane running another tmux, such as `ssh host` with tmux on the other end,
+`tmux -L work attach` or `tmux -D`, is saved as that command and typed back at
+the prompt on resume. What runs inside that tmux, like a Claude Code
+conversation, is left to it: press Enter, and tmuxresume there brings back that
+server's sessions, by itself with restore on start or with `tmuxresume resume`.
+A command that reached its server through `TMUX=` comes back with
+`-L default` or `-S`, so it still reaches that server from inside tmux. That
+takes seeing the program's environment, which Linux shows but macOS often
+hides; there, the command comes back as it was.
+
+Keys go to the outer tmux first. With the default key bindings, press the
+prefix twice to send it to the inner one, as in prefix, prefix, R for its
+picker.
 
 </details>
 
