@@ -26,9 +26,6 @@ func TestTable(t *testing.T) {
 	if got := tab.Children(10); !slices.Equal(got, []int{11, 12}) {
 		t.Errorf("Children = %v", got)
 	}
-	if got := tab.Descendants(10); !slices.Equal(got, []int{11, 12, 20}) {
-		t.Errorf("Descendants = %v", got)
-	}
 	if got := tab.Name(10); got != "zsh" {
 		t.Errorf("Name = %q", got)
 	}
@@ -108,11 +105,8 @@ func TestLoadFindsSelf(t *testing.T) {
 	}
 }
 
-func TestTableSurvivesALoop(t *testing.T) {
-	table := NewTable([]Entry{{PID: 2, PPID: 3, Name: "a"}, {PID: 3, PPID: 2, Name: "b"}}, func(int) ([]string, error) { return nil, nil })
-	if got := table.Descendants(2); len(got) != 1 || got[0] != 3 {
-		t.Errorf("descendants %v", got)
-	}
+func TestUnknownProcess(t *testing.T) {
+	table := NewTable([]Entry{{PID: 2, PPID: 1, Name: "a"}}, func(int) ([]string, error) { return nil, nil })
 	if table.Name(99) != "" || table.Args(99) != nil {
 		t.Error("an unknown process has a name")
 	}

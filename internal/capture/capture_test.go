@@ -48,6 +48,10 @@ func procs() *proc.Table {
 		122: {"/opt/bin/typescript-language-server", "--stdio"},
 		180: {"/usr/local/bin/tmuxresume", "start-pane", "--wait"},
 		190: {"/opt/other/tmuxresume", "start-pane"},
+		201: {"tmux", "-L", "fore", "-D"},
+		203: {"claude", "--resume", sessionID},
+		210: {"tmux", "-D"},
+		211: {"claude", "--resume", sessionID},
 	}
 	return proc.NewTable([]proc.Entry{
 		{PID: 10, PPID: 1, Name: "-zsh"},
@@ -90,6 +94,12 @@ func procs() *proc.Table {
 		{PID: 170, PPID: 77, Name: "tmux: server"},
 		{PID: 180, PPID: 1, Name: "tmuxresume"},
 		{PID: 190, PPID: 1, Name: "tmuxresume"},
+		{PID: 200, PPID: 1, Name: "zsh"},
+		{PID: 201, PPID: 200, Name: "tmux: server"},
+		{PID: 202, PPID: 201, Name: "zsh"},
+		{PID: 203, PPID: 202, Name: "claude"},
+		{PID: 210, PPID: 1, Name: "tmux"},
+		{PID: 211, PPID: 210, Name: "claude"},
 	}, func(pid int) ([]string, error) { return argv[pid], nil })
 }
 
@@ -153,6 +163,8 @@ func TestPrograms(t *testing.T) {
 		{"pane process not yet started", pane(14, 0, 170, "tmux"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
 		{"restored pane waiting for its layout", pane(15, 0, 180, "tmuxresume"), snapshot.Program{Kind: snapshot.Shell}, "/pane"},
 		{"another tmuxresume run by hand", pane(16, 0, 190, "tmuxresume"), command("/opt/other/tmuxresume", "start-pane"), "/pane"},
+		{"tmux server in the foreground", pane(17, 0, 200, "tmux"), command("tmux", "-L", "fore", "-D"), "/pane"},
+		{"pane started as a tmux server", pane(18, 0, 210, "tmux"), command("tmux", "-D"), "/pane"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -167,6 +179,17 @@ func TestPrograms(t *testing.T) {
 				t.Errorf("cwd = %s, want %s", got.Cwd, tc.cwd)
 			}
 		})
+	}
+}
+
+func TestProcessesSurviveALoop(t *testing.T) {
+	procs := proc.NewTable([]proc.Entry{{PID: 2, PPID: 3, Name: "a"}, {PID: 3, PPID: 2, Name: "b"}}, func(int) ([]string, error) { return nil, nil })
+	var pids []int
+	for _, p := range (Capturer{Procs: procs}).processes(2) {
+		pids = append(pids, p.PID)
+	}
+	if !slices.Equal(pids, []int{2, 3}) {
+		t.Errorf("processes = %v", pids)
 	}
 }
 

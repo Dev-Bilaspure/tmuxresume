@@ -45,25 +45,6 @@ func (t *Table) Children(pid int) []int {
 	return t.children[pid]
 }
 
-// Descendants lists the processes under pid, nearest first. A pid reused
-// while the table was read can't send it round in circles.
-func (t *Table) Descendants(pid int) []int {
-	var out []int
-	seen := map[int]bool{pid: true}
-	queue := slices.Clone(t.children[pid])
-	for len(queue) > 0 {
-		p := queue[0]
-		queue = queue[1:]
-		if seen[p] {
-			continue
-		}
-		seen[p] = true
-		out = append(out, p)
-		queue = append(queue, t.children[p]...)
-	}
-	return out
-}
-
 func (t *Table) Name(pid int) string {
 	if t.names[pid] == "" {
 		return ""

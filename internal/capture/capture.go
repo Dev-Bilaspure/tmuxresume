@@ -19,7 +19,6 @@ import (
 
 type Processes interface {
 	Children(pid int) []int
-	Descendants(pid int) []int
 	Name(pid int) string
 	Args(pid int) []string
 }
@@ -107,10 +106,7 @@ func (c Capturer) program(p tmux.Pane) (snapshot.Program, string) {
 	if c.starting(p) {
 		return snapshot.Program{Kind: snapshot.Shell}, ""
 	}
-	var procs []agent.Process
-	for _, pid := range append([]int{p.PID}, c.Procs.Descendants(p.PID)...) {
-		procs = append(procs, agent.Process{PID: pid, Args: c.Procs.Args(pid)})
-	}
+	procs := c.processes(p.PID)
 	for i, proc := range procs {
 		for _, a := range c.Agents {
 			if !a.Runs(proc.Args) {
@@ -134,6 +130,33 @@ func (c Capturer) program(p tmux.Pane) (snapshot.Program, string) {
 		return snapshot.Program{Kind: snapshot.Shell}, ""
 	}
 	return snapshot.Program{Kind: snapshot.Command, Command: c.asTyped(args, p.Path)}, ""
+}
+
+// processes lists a pane's process and those under it, nearest first. It
+// doesn't look inside a tmux server, as `tmux -D` runs in the foreground: the
+// programs in its panes are for that server to save.
+func (c Capturer) processes(pid int) []agent.Process {
+	var procs []agent.Process
+	seen := map[int]bool{}
+	for queue := []int{pid}; len(queue) > 0; queue = queue[1:] {
+		pid := queue[0]
+		if seen[pid] {
+			continue
+		}
+		seen[pid] = true
+		procs = append(procs, agent.Process{PID: pid, Args: c.Procs.Args(pid)})
+		if !c.tmux(pid) {
+			queue = append(queue, c.Procs.Children(pid)...)
+		}
+	}
+	return procs
+}
+
+// tmux reports whether pid is tmux, which on Linux names itself after
+// what it does, as in "tmux: server".
+func (c Capturer) tmux(pid int) bool {
+	name := c.Procs.Name(pid)
+	return name == "tmux" || strings.HasPrefix(name, "tmux:")
 }
 
 var interpreter = regexp.MustCompile(`^(node|nodejs|bun|python[0-9.]*|ruby|perl|php|sh|bash|zsh|dash|ksh)$`)
